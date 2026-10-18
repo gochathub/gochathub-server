@@ -144,26 +144,83 @@ func (s *Store) SetRoomSourceSynced(ctx context.Context, roomID string, synced t
 	return err
 }
 
+// RCStub is a bridged remote user and its workspace uids.
+type RCStub struct {
+	ID        string
+	SourceUID string
+}
+
+// RCStubs lists every shadow account with a workspace uid. The list spans
+// links; each poll filters results by the workspace that actually answers.
+func (s *Store) RCStubs(ctx context.Context) ([]RCStub, error) {
+	rows, err := s.Q.Query(ctx,
+		`SELECT id, source_uid FROM users WHERE password_hash = '!' AND source_uid IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RCStub
+	for rows.Next() {
+		var rc RCStub
+		if err := rows.Scan(&rc.ID, &rc.SourceUID); err != nil {
+			return nil, err
+		}
+		out = append(out, rc)
+	}
+	return out, rows.Err()
+}
+
+// RCRoomIDsOf lists the mirrored rooms a user is a member of (the rooms a
+// presence.changed for them must reach).
+func (s *Store) RCRoomIDsOf(ctx context.Context, rcRoomSource, userID string) ([]string, error) {
+	rows, err := s.Q.Query(ctx, `
+		SELECT m.room_id FROM room_members m
+		JOIN rooms r ON r.id = m.room_id
+		WHERE m.user_id = $1 AND r.source = $2`, userID, rcRoomSource)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // UpsertStubUser ensures a remote author has a local, non-login shadow
 // account owned by one link (the id derives from the link owner, so no stub is
 // shared between users). Shadow accounts look like webhook bots
 // (password_hash '!', never verifiable) and SearchUsers hides them. A remote
 // name that collides with a local username gets an id-derived suffix.
-func (s *Store) UpsertStubUser(ctx context.Context, userID, username string) error {
+// sourceUID is the workspace-side user id the presence poll resolves against;
+// rows created before the column existed get backfilled here.
+func (s *Store) UpsertStubUser(ctx context.Context, userID, sourceUID, username string) error {
 	if _, err := s.UserByID(ctx, userID); err == nil {
-		return nil
+		_, err = s.Q.Exec(ctx, `UPDATE users SET source_uid = $2 WHERE id = $1 AND source_uid IS NULL`, userID, sourceUID)
+		return err
 	}
 	for _, candidate := range []string{username, username + "-" + userID[:8]} {
 		_, err := s.Q.Exec(ctx, `
-			INSERT INTO users (id, username, display_name, password_hash, role, enabled, preferences)
-			VALUES ($1, $2, $3, '!', 'user', true, '{}'::jsonb)`,
-			userID, candidate, username)
+			INSERT INTO users (id, username, display_name, password_hash, role, enabled, preferences, source_uid)
+			VALUES ($1, $2, $3, '!', 'user', true, '{}'::jsonb, $4)`,
+			userID, candidate, username, sourceUID)
 		if err == nil {
 			return nil
 		}
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" && strings.Contains(pgErr.ConstraintName, "username") {
-			continue
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			if strings.Contains(pgErr.ConstraintName, "username") {
+				continue // duplicate name: retry with the id-derived suffix
+			}
+			// users_pkey: a concurrent sync landed the row first (background
+			// first sync vs tick) — keep it and only fill the missing uid
+			_, err = s.Q.Exec(ctx, `UPDATE users SET source_uid = $2 WHERE id = $1 AND source_uid IS NULL`, userID, sourceUID)
+			return err
 		}
 		return err
 	}

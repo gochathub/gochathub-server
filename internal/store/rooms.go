@@ -245,12 +245,13 @@ type MemberRow struct {
 	DisplayName string
 	AvatarAtt   *string
 	LastSeen    *time.Time
+	Preferences []byte
 }
 
 func (s *Store) RoomMembers(ctx context.Context, roomID string) ([]MemberRow, error) {
 	rows, err := s.Q.Query(ctx, `
 		SELECT m.room_id, m.user_id, m.role::text, m.joined_at,
-			u.username, u.display_name, u.avatar_attachment_id::text, u.last_seen_at
+			u.username, u.display_name, u.avatar_attachment_id::text, u.last_seen_at, u.preferences
 		FROM room_members m JOIN users u ON u.id = m.user_id
 		WHERE m.room_id = $1 ORDER BY m.role, u.username`, roomID)
 	if err != nil {
@@ -261,7 +262,7 @@ func (s *Store) RoomMembers(ctx context.Context, roomID string) ([]MemberRow, er
 	for rows.Next() {
 		var m MemberRow
 		if err := rows.Scan(&m.RoomID, &m.UserID, &m.Role, &m.JoinedAt,
-			&m.Username, &m.DisplayName, &m.AvatarAtt, &m.LastSeen); err != nil {
+			&m.Username, &m.DisplayName, &m.AvatarAtt, &m.LastSeen, &m.Preferences); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

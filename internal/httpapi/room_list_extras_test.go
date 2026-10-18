@@ -58,16 +58,21 @@ func TestRoomListExtras(t *testing.T) {
 		t.Fatalf("author sees unread: %v", a)
 	}
 
-	// presence: connected AND opted in to last-seen
+	// presence: connected AND opted in — last-seen defaults on (ADR-013 flipped
+	// 2026-10), so a connected peer shows online and opting out hides it
 	dm := alice.do("POST", "/api/v1/rooms", map[string]any{"type": "direct", "members": []string{bobID}}, 201)
 	dmID := alice.str(dm, "id")
 	svc.Notify = onlineNotifier{Notifier: svc.Notify, online: map[string]bool{bobID: true}}
+	if find(alice, dmID)["peer_online"] != true {
+		t.Fatal("peer_online missing for a connected peer by default")
+	}
+	bob.do("PATCH", "/api/v1/users/me/preferences", map[string]any{"last_seen_visible": false}, 200)
 	if find(alice, dmID)["peer_online"] != nil {
-		t.Fatal("peer_online leaked while last_seen_visible is off")
+		t.Fatal("peer_online leaked while the peer opted out")
 	}
 	bob.do("PATCH", "/api/v1/users/me/preferences", map[string]any{"last_seen_visible": true}, 200)
 	if find(alice, dmID)["peer_online"] != true {
-		t.Fatal("peer_online missing for a connected, opted-in peer")
+		t.Fatal("peer_online missing for an opted-in peer")
 	}
 	if find(alice, roomID)["peer_online"] != nil {
 		t.Fatal("peer_online on a non-direct room")

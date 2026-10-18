@@ -61,6 +61,7 @@ type fakeRC struct {
 	uid       string
 	username  string
 	tsCounter int
+	presence  map[string]string // workspace user id → RC status
 
 	histWithOldest int // history pulls that carried an `oldest` bound (delta pulls)
 }
@@ -77,6 +78,7 @@ func newFakeRC(t *testing.T, rcUser, uname string) *fakeRC {
 		msgs:     map[string][]rcMsg{},
 		uid:      rcUser,
 		username: uname,
+		presence: map[string]string{},
 	}
 	mux := http.NewServeMux()
 
@@ -129,6 +131,20 @@ func newFakeRC(t *testing.T, rcUser, uname string) *fakeRC {
 	}
 	mux.HandleFunc("GET /api/v1/groups.history", rcHistory(f, "p"))
 	mux.HandleFunc("GET /api/v1/channels.history", rcHistory(f, "c"))
+
+	mux.HandleFunc("GET /api/v1/users.presence", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		ids := strings.Split(r.URL.Query().Get("ids"), ",")
+		var out []map[string]any
+		f.mu.Lock()
+		for _, id := range ids {
+			if s, ok := f.presence[id]; ok && id != "" {
+				out = append(out, map[string]any{"_id": id, "status": s})
+			}
+		}
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "users": out, "full": false})
+	})
 
 	mux.HandleFunc("POST /api/v1/chat.postMessage", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
@@ -569,6 +585,73 @@ func lastEchoOf(t *testing.T, f *fakeRC, rid string) string {
 
 // TestUserBadgesForNewRcMessages: backfill noise vs real delta behavior is
 // covered above; this quick test keeps the receipts semantics pinned.
+// TestPresencePass: the users.presence poll stamps stub liveness and
+// message timestamps give the last-seen floor; RC busy/away read as offline.
+func TestPresencePass(t *testing.T) {
+	st, closeDB := testStore(t)
+	defer closeDB()
+	ctx := context.Background()
+
+	f := newFakeRC(t, "rcUserIdOwner", "rcowner")
+	svc, b := bootBridge(t, st, f.srv.URL)
+
+	alice, err := svc.Users.CreateUser(ctx, "alice", "Alice", "alice@test.invalid", "pw-alice", "user")
+	if err != nil {
+		t.Fatalf("create alice: %v", err)
+	}
+	p := service.Principal{UserID: alice.ID, Kind: "session"}
+
+	f.registerSub("ridDM", "d", "bober")
+	f.addMsg("ridDM", "hello from bober", "rcUserIdBob", "bober", "")
+
+	if _, err := b.Link(ctx, p, service.LinkRequest{BaseURL: f.srv.URL, RCUserID: f.uid, Token: testPAT}); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	link := linkOf(t, st, alice.ID)
+	if err := b.syncUser(ctx, link); err != nil {
+		t.Fatalf("syncUser: %v", err)
+	}
+
+	// message timestamp backfill: bober's stamp = the message's ts
+	stubs, err := st.RCStubs(ctx)
+	if err != nil || len(stubs) != 1 || stubs[0].SourceUID != "rcUserIdBob" {
+		t.Fatalf("stubs: %+v err=%v", stubs, err)
+	}
+	bob, err := st.UserByID(ctx, stubs[0].ID)
+	if err != nil || bob.LastSeenAt == nil {
+		t.Fatalf("bober last-seen not stamped by message: %+v err=%v", bob, err)
+	}
+
+	// presence poll: away → offline touch, online → now-stamp + event rooms
+	f.mu.Lock()
+	f.presence["rcUserIdBob"] = "away"
+	f.mu.Unlock()
+	if err := b.syncPresence(ctx, link); err != nil {
+		t.Fatalf("syncPresence: %v", err)
+	}
+	offline, _ := st.UserByID(ctx, stubs[0].ID)
+	if offline.LastSeenAt == nil {
+		t.Fatal("offline pass must leave the message stamp in place")
+	}
+	if !offline.LastSeenAt.Equal(*bob.LastSeenAt) {
+		t.Fatal("offline pass must not move the last-seen stamp")
+	}
+
+	f.mu.Lock()
+	f.presence["rcUserIdBob"] = "online"
+	f.mu.Unlock()
+	if err := b.syncPresence(ctx, link); err != nil {
+		t.Fatalf("syncPresence online: %v", err)
+	}
+	online, _ := st.UserByID(ctx, stubs[0].ID)
+	if online.LastSeenAt == nil || !online.LastSeenAt.After(*bob.LastSeenAt) {
+		t.Fatal("online pass must advance the last-seen stamp")
+	}
+	if rooms, err := st.RCRoomIDsOf(ctx, store.SrcRocketChat, stubs[0].ID); err != nil || len(rooms) != 1 {
+		t.Fatalf("stub rooms: %v %v", rooms, err)
+	}
+}
+
 func TestStampSemanticsAfterBackfill(t *testing.T) {
 	st, closeDB := testStore(t)
 	defer closeDB()

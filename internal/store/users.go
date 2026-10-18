@@ -145,6 +145,14 @@ func (s *Store) TouchLastSeen(ctx context.Context, id string) error {
 	return err
 }
 
+// TouchLastSeenAt stamps last_seen_at only forward in time: message backfills
+// and delta pulls replay old timestamps that must never move the stamp back.
+func (s *Store) TouchLastSeenAt(ctx context.Context, id string, t time.Time) error {
+	_, err := s.Q.Exec(ctx,
+		`UPDATE users SET last_seen_at = $2 WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < $2)`, id, t)
+	return err
+}
+
 // UpdateUserPassword replaces the stored password hash.
 func (s *Store) UpdateUserPassword(ctx context.Context, id, hash string) error {
 	_, err := s.Q.Exec(ctx, `

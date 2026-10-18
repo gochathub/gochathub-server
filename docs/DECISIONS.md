@@ -72,9 +72,9 @@ Store the four client privacy toggles (`last_seen_visible`, `read_receipts`, `al
 
 Reason: the settings surface is small, low-stakes, and likely to grow; a JSONB column extends without migrations. Visibility of last-seen and read receipts is enforced server-side when generating payloads.
 
-Defaults are functionality-on, privacy-off: unknown/missing keys mean
-`allow_group_invites` and `allow_private_messages` are allowed (chat works),
-`last_seen_visible` and `read_receipts` are hidden (opt-in sharing). The
+Defaults are functionality-on for the sharing toggles: unknown/missing keys
+mean `allow_group_invites`, `allow_private_messages`, and (since 2026-10)
+`last_seen_visible` are allowed; `read_receipts` stays opt-in/hidden. The
 read-receipts preference also removes a user from sender-visible message
 receipt aggregation (ADR-009) when set to false.
 

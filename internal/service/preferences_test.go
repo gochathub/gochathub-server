@@ -20,6 +20,16 @@ func TestDecodePrefsPrimaryColorDefault(t *testing.T) {
 	}
 }
 
+// last_seen defaults on (ADR-013 flipped 2026-10): presence shows unless a
+// user opts out.
+func TestDecodePrefsLastSeenDefault(t *testing.T) {
+	for name, raw := range map[string][]byte{"nil": nil, "empty": []byte(`{}`), "bad": []byte(`not json`)} {
+		if !decodePrefs(raw).LastSeenVisible {
+			t.Errorf("decodePrefs(%v) last_seen_visible = false, want true", name)
+		}
+	}
+}
+
 func TestMergePreferencesPrimaryColor(t *testing.T) {
 	// set (case-normalized)
 	patch := model.PreferencesPatch{PrimaryColor: ptr("#7C3AED")}

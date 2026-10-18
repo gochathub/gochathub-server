@@ -123,6 +123,17 @@ type rcPostResp struct {
 	Error   string `json:"error"`
 }
 
+type rcPresenceUser struct {
+	ID     string `json:"_id"`
+	Status string `json:"status"` // online, busy, dnd, away, offline
+}
+
+type rcPresenceResp struct {
+	Users   []rcPresenceUser `json:"users"`
+	Success bool             `json:"success"`
+	Error   string           `json:"error"`
+}
+
 // target is one user's workspace + credentials; every request is addressed to
 // it (the server URL is per user, ADR-024).
 type target struct{ base, pat, uid string }
@@ -380,6 +391,30 @@ func (b *Bridge) whoami(ctx context.Context, t target) (rcUser, error) {
 func isAuthErr(err error) bool {
 	var ae AuthError
 	return errors.As(err, &ae)
+}
+
+// usersPresence resolves the given workspace user ids to their RC status via
+// users.presence (one call per poll). Empty ids skips the call.
+func (b *Bridge) usersPresence(ctx context.Context, t target, ids []string) (map[string]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	q := url.Values{"ids": []string{strings.Join(ids, ",")}}
+	body, err := b.get(ctx, t, "users.presence", q)
+	if err != nil {
+		return nil, err
+	}
+	var r rcPresenceResp
+	if json.Unmarshal(body, &r) != nil || !r.Success {
+		return nil, fmt.Errorf("rc users.presence: bad payload")
+	}
+	out := make(map[string]string, len(r.Users))
+	for _, u := range r.Users {
+		if u.ID != "" {
+			out[u.ID] = u.Status
+		}
+	}
+	return out, nil
 }
 
 // GuardError: the workspace URL failed the SSRF check (private address,

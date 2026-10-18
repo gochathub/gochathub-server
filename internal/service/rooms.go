@@ -439,6 +439,9 @@ func (rs *RoomService) Members(ctx context.Context, p Principal, roomID string) 
 		prof := store.UserRow{
 			ID: m.UserID, Username: m.Username, DisplayName: m.DisplayName,
 			AvatarAttachmentID: m.AvatarAtt, LastSeenAt: m.LastSeen,
+			// the member's real prefs; an empty set would decode to the
+			// defaults and wrongly hide last_seen for opted-in members
+			Preferences: m.Preferences,
 		}
 		u, err := rs.App.Users.PublicUser(ctx, prof)
 		if err != nil {

@@ -534,9 +534,9 @@ func TestProfileVisibility(t *testing.T) {
 	alice.do("POST", "/api/v1/rooms/"+roomID+"/messages", map[string]any{"body": "in vis"}, 201)
 
 	bobP := bob.do("GET", "/api/v1/users/"+aliceID, nil, 200)
-	// default prefs hide last seen
-	if bobP["last_seen_at"] != nil {
-		t.Fatalf("last_seen should be hidden by default: %v", bobP["last_seen_at"])
+	// last_seen now defaults visible (ADR-013 flipped 2026-10); opting out hides
+	if bobP["last_seen_at"] == nil {
+		t.Fatal("last_seen should be visible by default")
 	}
 
 	// spellcheck prefs round-trip alongside the privacy flags; bad words rejected
@@ -571,11 +571,34 @@ func TestProfileVisibility(t *testing.T) {
 	alice.do("GET", "/api/v1/admin/ui-settings", nil, 403)
 	alice.do("PUT", "/api/v1/admin/ui-settings", map[string]string{"default_layout": "classic"}, 403)
 
-	// alice allows last_seen
+	// alice opts out of last_seen
+	alice.do("PATCH", "/api/v1/users/me/preferences", map[string]any{"last_seen_visible": false}, 200)
+	bobP = bob.do("GET", "/api/v1/users/"+aliceID, nil, 200)
+	if bobP["last_seen_at"] != nil {
+		t.Fatal("last_seen should hide when opted out")
+	}
 	alice.do("PATCH", "/api/v1/users/me/preferences", map[string]any{"last_seen_visible": true}, 200)
 	bobP = bob.do("GET", "/api/v1/users/"+aliceID, nil, 200)
 	if bobP["last_seen_at"] == nil {
 		t.Fatal("last_seen should now be visible")
+	}
+
+	// the room-members endpoint gates per member with their real prefs (a past
+	// bug rendered members with empty prefs and hid last_seen for everyone)
+	mb := bob.doArr("GET", "/api/v1/rooms/"+roomID+"/members", nil, 200)
+	seenAlice := false
+	for _, rowAny := range mb {
+		row, ok := rowAny.(map[string]any)
+		if !ok || row["id"] != aliceID {
+			continue
+		}
+		seenAlice = true
+		if row["last_seen_at"] == nil {
+			t.Fatalf("member last_seen hidden despite opt-in: %v", row)
+		}
+	}
+	if !seenAlice {
+		t.Fatalf("alice missing from members payload: %v", mb)
 	}
 	// timezone rides public payload by design (rendering hint)
 	if bobP["timezone"] == "" {

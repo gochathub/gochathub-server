@@ -184,7 +184,7 @@ const LayoutInstance = "instance"
 // opted in; group invites and private messages allowed until opted out
 // (ADR-013).
 func decodePrefs(raw []byte) model.Preferences {
-	defaults := model.Preferences{AllowGroupInvites: true, AllowPrivateMessages: true, SpellcheckWords: []string{}, PrimaryColor: PrimaryColorDefault, Layout: LayoutInstance}
+	defaults := model.Preferences{LastSeenVisible: true, AllowGroupInvites: true, AllowPrivateMessages: true, SpellcheckWords: []string{}, PrimaryColor: PrimaryColorDefault, Layout: LayoutInstance}
 	p := defaults
 	if len(raw) == 0 || json.Unmarshal(raw, &p) != nil {
 		return defaults

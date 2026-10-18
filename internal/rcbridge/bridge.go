@@ -102,6 +102,16 @@ func (b *Bridge) tick(ctx context.Context) {
 				continue
 			}
 			b.Log.Warn("rc bridge: sync failed", "user", l.UserID, "err", err)
+			continue
+		}
+		// syncPresence is best-effort: a failure only costs one tick of status
+		if err := b.syncPresence(ctx, l); err != nil {
+			var ae AuthError
+			if errors.As(err, &ae) {
+				b.Log.Warn("rc bridge: presence credentials rejected", "user", l.UserID)
+				continue
+			}
+			b.Log.Warn("rc bridge: presence sync failed", "user", l.UserID, "err", err)
 		}
 	}
 }
@@ -194,6 +204,60 @@ func (b *Bridge) Unlink(ctx context.Context, p service.Principal) error {
 		return err
 	}
 	return b.App.Store.Audit(ctx, p.UserID, "rocket_chat.unlink", "rocket_chat_link", p.UserID, []byte(`{}`), nil)
+}
+
+// --- presence ---
+
+// syncPresence mirrors workspace peer presence onto stub users, once per
+// tick per link. One users.presence call; RC's busy/dnd/away all read as
+// offline (goChatHub's online/offline model). Going online also stamps
+// last_seen_at so the "Active now" line survives a page reload.
+func (b *Bridge) syncPresence(ctx context.Context, l store.RCLink) error {
+	pat, err := b.openPat(l.PatEnc)
+	if err != nil {
+		return fmt.Errorf("open pat: %w", err)
+	}
+	stubs, err := b.App.Store.RCStubs(ctx)
+	if err != nil {
+		return fmt.Errorf("stub list: %w", err)
+	}
+	ids := make([]string, 0, len(stubs))
+	for _, rc := range stubs {
+		ids = append(ids, rc.SourceUID)
+	}
+	// ponytail: ids span every link's workspaces; the call just answers with
+	// its own users — split per link only if stub counts ever grow.
+	m, err := b.usersPresence(ctx, target{base: l.BaseURL, pat: pat, uid: l.RCUserID}, ids)
+	if err != nil {
+		return err
+	}
+	for _, rc := range stubs {
+		if _, ok := m[rc.SourceUID]; !ok {
+			continue
+		}
+		// ponytail: one rooms query per changing stub per tick; fine at the
+		// few-dozen-links ceiling the bridge already promises
+		rooms, err := b.App.Store.RCRoomIDsOf(ctx, store.SrcRocketChat, rc.ID)
+		if err != nil {
+			b.Log.Warn("rc bridge: presence rooms", "stub", rc.ID, "err", err)
+			continue
+		}
+		if len(rooms) == 0 {
+			continue
+		}
+		state := "offline"
+		if m[rc.SourceUID] == "online" {
+			state = "online"
+			if err := b.App.Store.TouchLastSeen(ctx, rc.ID); err != nil {
+				b.Log.Warn("rc bridge: presence stamp failed", "stub", rc.ID, "err", err)
+			}
+		}
+		env := service.NewEnvelope(ctx, "presence.changed", "", map[string]any{"user_id": rc.ID, "state": state})
+		for _, room := range rooms {
+			b.App.Notify.ToRoom(room, env)
+		}
+	}
+	return nil
 }
 
 // --- sync ---
@@ -366,6 +430,14 @@ func (b *Bridge) insertRcMsg(ctx context.Context, l store.RCLink, room store.Roo
 	if err != nil || !inserted {
 		return inserted, err
 	}
+	// a remote author's last message is their last-seen stamp ("Last seen …"),
+	// only for stubs — the link owner's own liveness lives in last_seen_at via
+	// their own sessions
+	if authorID != l.UserID {
+		if err := b.App.Store.TouchLastSeenAt(ctx, authorID, m.TS.Time); err != nil {
+			b.Log.Warn("rc bridge: author stamp failed", "mid", row.ID, "err", err)
+		}
+	}
 	// standard downstream: real-time room fan-out + push for offline members
 	msg, err := b.App.Messages.Hydrate(ctx, row, l.UserID)
 	if err != nil {
@@ -388,7 +460,7 @@ func (b *Bridge) stubOrSelf(ctx context.Context, l store.RCLink, room store.Room
 		return l.UserID, nil
 	}
 	stub := rcID("user", l, u.ID)
-	if err := b.App.Store.UpsertStubUser(ctx, stub, sanitizeName(u.Username)); err != nil {
+	if err := b.App.Store.UpsertStubUser(ctx, stub, u.ID, sanitizeName(u.Username)); err != nil {
 		return "", err
 	}
 	// DM shadow member so members-listing renders the conversation normally
