@@ -59,6 +59,14 @@ case "$started" in *"gochathub-server:prod Up"*) ;; *) echo "::error::server not
 echo "remote done: $started"
 EOF
 
+# Pull the pre-deploy dump to this machine; keep the newest 2.
+LOCAL="${DEPLOY_BACKUP_DIR:-$HOME/backups/gochathub}"
+mkdir -p "$LOCAL"
+latest=$(ssh "$HOST" "ls -1t $DIR/backups/pre-deploy-*.dump | head -1")
+scp -q "$HOST:$latest" "$LOCAL/"
+ls -1t "$LOCAL"/pre-deploy-*.dump | tail -n +3 | xargs -r rm -f
+echo "local backup: $LOCAL/$(basename "$latest")"
+
 echo "4/4 verify"
 curl -fsS "$URL/healthz" >/dev/null
 curl -fsS "$URL/readyz" >/dev/null
