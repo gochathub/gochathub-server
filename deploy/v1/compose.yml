@@ -18,6 +18,7 @@ services:
     # Chainguard ships the maintained fork (same S3 API and presigns).
     image: cgr.dev/chainguard/minio
     restart: unless-stopped
+    user: "1000:1000" # owns the ./data/minio bind mount
     command: server /data --console-address ":9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
