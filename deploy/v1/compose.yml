@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gochathub
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: gochathub
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gochathub -d gochathub"]
+      interval: 5s
+      retries: 12
+
+  minio:
+    # MinIO community images were removed from Docker Hub/Quay in Sep 2026;
+    # Chainguard ships the maintained fork (same S3 API and presigns).
+    image: cgr.dev/chainguard/minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:3998:9000"
+    volumes:
+      - ./data/minio:/data
+
+  server:
+    image: gochathub-server:prod
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://gochathub:${POSTGRES_PASSWORD}@postgres:5432/gochathub?sslmode=disable
+      ORIGIN: https://chat.tafoyaventures.com
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      ALLOW_UPLOADS: "1"
+      S3_ENDPOINT: minio:9000
+      S3_USE_TLS: "false"
+      S3_PUBLIC_ENDPOINT: https://chat-s3.tafoyaventures.com
+      S3_BUCKET: gochathub
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      SECRETS_KEY: ${SECRETS_KEY}
+      RC_PAT_KEY: ${RC_PAT_KEY}
+      TURNSTILE_SECRET: ${TURNSTILE_SECRET:-}
+      TURNSTILE_HOSTNAME: ${TURNSTILE_HOSTNAME:-}
+      VAPID_SUBSCRIBER: ${VAPID_SUBSCRIBER:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_started
+
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3999:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./webui:/srv:ro
+    depends_on:
+      - server

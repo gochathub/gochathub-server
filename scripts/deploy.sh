@@ -9,7 +9,7 @@
 # Usage: scripts/deploy.sh
 set -euo pipefail
 
-HOST="${DEPLOY_HOST:-cloud.tafoyaventures.com}"
+HOST="${DEPLOY_HOST:-v1}"
 DIR="${DEPLOY_DIR:-/opt/stacks/gochathub}"
 URL="${DEPLOY_URL:-https://chat.tafoyaventures.com}"
 

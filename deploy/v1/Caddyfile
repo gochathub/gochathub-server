@@ -1,0 +1,27 @@
+{
+	admin off
+	servers {
+		# ServanaGo proxies from loopback: keep its X-Forwarded-* headers
+		trusted_proxies static private_ranges
+	}
+}
+
+:80 {
+	# anything the server serves outside /api needs a route here, or it falls
+	# through to the SPA and returns 200 index.html
+	@api path /api/* /hooks/* /healthz /readyz /version
+	handle @api {
+		reverse_proxy server:8080
+	}
+	handle {
+		@hashed path /assets/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@revalidate not path /assets/*
+		header @revalidate Cache-Control "no-cache"
+		@manifest path /manifest.webmanifest
+		header @manifest Content-Type "application/manifest+json"
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
