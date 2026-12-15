@@ -817,6 +817,12 @@ func TestDevicesRenew(t *testing.T) {
 		t.Fatalf("validate: %v", err)
 	}
 	alice.do("PATCH", "/api/v1/devices/"+deviceID, push("https://ntfy.example/up/renew"), 204)
+	// an identical renewal must not drop a validated endpoint back to
+	// "unvalidated" (pushes are only sent to validated endpoints)
+	same, err := svc.Store.PushEndpointForDeviceByDevice(ctx, deviceID, userID)
+	if err != nil || same.ValidatedAt == nil {
+		t.Fatalf("identical renewal lost validation: err=%v row=%+v", err, same)
+	}
 	alice.do("PATCH", "/api/v1/devices/"+deviceID, push("https://ntfy.example/up/renew2"), 204)
 }
 

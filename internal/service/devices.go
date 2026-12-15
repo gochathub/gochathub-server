@@ -129,6 +129,12 @@ func (ds *DeviceService) Renew(ctx context.Context, p Principal, deviceID string
 	if err := validatePushEndpoint(in); err != nil {
 		return err
 	}
+	// identical registration (the connector re-announces its endpoint): keep
+	// the validated row. Replacing it would leave the device unvalidated, and
+	// pushes only go to validated endpoints, until a new ping round trip lands.
+	if old.Endpoint == in.Endpoint && old.PublicKey == in.PublicKey && old.AuthSecret == in.AuthSecret {
+		return ds.App.Store.TouchPushEndpoint(ctx, old.ID)
+	}
 	e := &store.PushEndpointRow{
 		ID:         id.NewID(),
 		DeviceID:   deviceID,
