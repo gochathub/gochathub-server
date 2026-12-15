@@ -395,10 +395,14 @@ func (rs *RoomService) Read(ctx context.Context, p Principal, roomID, messageID 
 	if err != nil {
 		return err
 	}
-	rs.App.Notify.ToRoom(roomID, NewEnvelope(ctx, "room.read_state_changed", roomID, map[string]any{
+	env := NewEnvelope(ctx, "room.read_state_changed", roomID, map[string]any{
 		"user_id":    p.UserID,
 		"message_id": messageID,
-	}))
+	})
+	rs.App.Notify.ToRoom(roomID, env)
+	// Clients subscribe only to the room they are viewing, so the reader's other
+	// devices (list view, other tabs) never see the room event: tell them by user.
+	rs.App.Notify.ToUser(p.UserID, env)
 	return nil
 }
 
