@@ -106,7 +106,9 @@ Android additions (not started, per scope choice): assign `onReconnected` to a R
 - Pending, web: notification-mode settings UI (A2), nav badge, A6.
 - Done, web: notification-mode default picker (Settings → Notifications).
 - Done, Android (compiles, core unit tests pass, not run on a device): stop reconnecting on 401 and fire `onUnauthorized`; `ChatScreen` unsubscribes on dispose; `MainActivity` closes the socket in `onStop` when push is registered and reconnects in `onStart` (the reconnect triggers the existing REST resyncs).
-- Pending, Android: notification-mode screen, push error surfacing, over-read on backgrounded chat.
+- Done, Android (compiles, core tests pass; `:app` unit tests can't resolve deps offline; not run on a device): push failures now logged (`GoChatPush` tag) and Settings shows whether push is registered; notification-mode labels reworded ("DMs + @mentions"); backgrounded chats no longer mark read (`Hub.appForeground`), and `onStart` marks the open room read on return.
+- Correction: Android already had a notification-mode screen (`SettingsScreen.kt`); the earlier "no screen" finding (A2) was wrong for Android, right for web.
+- Still unverified: on-device push (ntfy distributor), `docs/IMPLEMENTATION.md:91`.
 - Nothing committed or deployed. Deploy order: server first, then webui build.
 
 Per project rules, each fix starts with a failing test that reproduces it.
