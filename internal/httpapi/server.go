@@ -155,7 +155,7 @@ func (a *API) routes() {
 	mux.Handle("POST /api/v1/rooms/{roomId}/messages", a.chain(true, http.HandlerFunc(a.handleCreateMessage)))
 	mux.Handle("GET /api/v1/messages/{messageId}", a.chain(true, http.HandlerFunc(a.handleGetMessage)))
 	mux.Handle("POST /api/v1/messages/{messageId}/delivered", a.chain(true, http.HandlerFunc(a.handleMarkDelivered)))
-	mux.Handle("PATCH /api/v1/messages/{messageId}",a.chain(true, http.HandlerFunc(a.handleEditMessage)))
+	mux.Handle("PATCH /api/v1/messages/{messageId}", a.chain(true, http.HandlerFunc(a.handleEditMessage)))
 	mux.Handle("DELETE /api/v1/messages/{messageId}", a.chain(true, http.HandlerFunc(a.handleDeleteMessage)))
 	mux.Handle("GET /api/v1/messages/{messageId}/reactions", a.chain(true, http.HandlerFunc(a.handleListReactions)))
 	mux.Handle("POST /api/v1/messages/{messageId}/reactions", a.chain(true, http.HandlerFunc(a.handleReact)))
