@@ -92,7 +92,7 @@ func (s *Store) MarkRead(ctx context.Context, messageID, userID string) error {
 	return s.WithTx(ctx, func(tx *Store) error {
 		if _, err := tx.Q.Exec(ctx, `
 			UPDATE message_receipts
-			SET delivered_at = COALESCE(delivered_at, now()), read_at = now()
+			SET delivered_at = COALESCE(delivered_at, now()), read_at = COALESCE(read_at, now())
 			WHERE message_id = $1 AND user_id = $2`, messageID, userID); err != nil {
 			return err
 		}

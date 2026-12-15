@@ -356,12 +356,18 @@ func (rs *RoomService) Read(ctx context.Context, p Principal, roomID, messageID 
 	if err != nil || msg.RoomID != roomID {
 		return ErrNotFound
 	}
-	if err := rs.App.Store.MarkRead(ctx, messageID, p.UserID); err != nil {
-		return fmt.Errorf("mark read: %w", err)
-	}
-	// stamp any older unread rows so the count comes down completely
-	if err := rs.App.Store.StampReceiptsRead(ctx, roomID, p.UserID, msg.CreatedAt); err != nil {
-		return fmt.Errorf("stamp receipts: %w", err)
+	err = rs.App.Store.WithTx(ctx, func(tx *store.Store) error {
+		if err := tx.MarkRead(ctx, messageID, p.UserID); err != nil {
+			return fmt.Errorf("mark read: %w", err)
+		}
+		// stamp any older unread rows so the count comes down completely
+		if err := tx.StampReceiptsRead(ctx, roomID, p.UserID, msg.CreatedAt); err != nil {
+			return fmt.Errorf("stamp receipts: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	rs.App.Notify.ToRoom(roomID, NewEnvelope(ctx, "room.read_state_changed", roomID, map[string]any{
 		"user_id":    p.UserID,

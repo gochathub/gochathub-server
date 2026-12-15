@@ -115,10 +115,9 @@ func (s *Sender) NotifyMessage(ctx context.Context, roomID, messageID, authorID 
 		}
 		mode, err := s.Store.MemberNotifModeWithDefault(ctx, uid, roomID)
 		if err != nil {
-			mode = "mentions" // store default row is written at user creation
+			mode = "mentions" // no default row is written at user creation
 		}
-		wants := mode == "all" || (mode == "directs" && isDirect) || (mode == "mentions" && mentionSet[uid])
-		if !wants || mode == "never" {
+		if !wantsPush(mode, isDirect, mentionSet[uid]) {
 			continue
 		}
 		if s.ActiveIn != nil && s.ActiveIn(uid, roomID) {
@@ -152,6 +151,19 @@ func (s *Sender) NotifyMessage(ctx context.Context, roomID, messageID, authorID 
 		}
 		_ = s.Store.TouchPushEndpoint(ctx, e.ID)
 	}
+}
+
+// wantsPush is the per-member policy. Direct messages always notify unless
+// the member chose "never": a DM is addressed to them, so "mentions" (the
+// default) includes it.
+func wantsPush(mode string, isDirect, mentioned bool) bool {
+	switch mode {
+	case "all":
+		return true
+	case "directs", "mentions":
+		return isDirect || (mode == "mentions" && mentioned)
+	}
+	return false
 }
 
 // hostOnly trims a URL to scheme://host for logs.
