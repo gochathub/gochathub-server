@@ -78,7 +78,7 @@ Android (`gochatandroid`): no notification-mode UI (A2); no unsubscribe lifecycl
 
 ## C2. Android deep pass (`gochatandroid`)
 
-- **No REST resync after a WS drop (high):** `HubSocket.onReconnected` is declared and invoked (`HubSocket.kt:56,78`) but never assigned anywhere in `app/` or `chatuikit-core`. Messages, receipts and unread counts missed while the socket was down are never refetched until the user reopens a screen. The server contract (docs/WEBSOCKETS.md) is "reconnect + REST resync, no replay".
+- **~~No REST resync after a WS drop~~ — retracted.** `HubSocket.onReconnected` is unused, but the view models resync through `HubBridge.connection` on every `Connected` state (Conversations → `refreshList`, MessageList → `fetchMissedMessages`). My first pass missed this; it was wrong.
 - **Stale-token reconnect loop (moderate):** `onFailure` always reschedules with capped 60 s backoff, forever, using the stored bearer token; a revoked session (401 on upgrade) is not recognised, since `onUnauthorized` fires only for REST calls (`HubClient.kt:117`).
 - **No lifecycle handling (moderate):** the socket is opened at login and never closed or downgraded on background/foreground; combined with A3 this keeps rooms "subscribed" and suppresses push while the app sits in the background.
 - **Read path (moderate):** `MessageListDataSourceImpl.markAsRead` calls REST then a WS frame: fine, but the UI-kit view model calls it on list display, with no foreground/visibility check, so an open-but-backgrounded chat marks messages read (same over-read as B2). `markAsUnread` is `unsupported`.
@@ -104,7 +104,9 @@ Android additions (not started, per scope choice): assign `onReconnected` to a R
 - Done, server: A1 (`wantsPush`, `internal/push/policy_test.go`), B4 (`COALESCE(read_at, now())`, `Rooms.Read` in one tx). `go test ./...` with `TEST_DATABASE_URL` passes.
 - Done, web (`src/store/rooms.ts`, uncommitted, `vue-tsc`/eslint/prettier clean, no test added, store has no harness): B1 (awaited REST `readUpTo`, badge cleared only on success), B2/A4 (hidden tab neither marks read nor swallows the desktop notification; reads on return), B3 (own `room.read_state_changed` clears badge), A3-web (hidden tab with push registered unsubscribes; resync on return).
 - Pending, web: notification-mode settings UI (A2), nav badge, A6.
-- Pending, Android: everything in C2.
+- Done, web: notification-mode default picker (Settings → Notifications).
+- Done, Android (compiles, core unit tests pass, not run on a device): stop reconnecting on 401 and fire `onUnauthorized`; `ChatScreen` unsubscribes on dispose; `MainActivity` closes the socket in `onStop` when push is registered and reconnects in `onStart` (the reconnect triggers the existing REST resyncs).
+- Pending, Android: notification-mode screen, push error surfacing, over-read on backgrounded chat.
 - Nothing committed or deployed. Deploy order: server first, then webui build.
 
 Per project rules, each fix starts with a failing test that reproduces it.
