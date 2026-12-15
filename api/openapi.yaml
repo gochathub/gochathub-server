@@ -1544,6 +1544,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/Message"
 
+  /messages/{messageId}/delivered:
+    parameters:
+      - $ref: "#/components/parameters/MessageId"
+    post:
+      tags: [messages]
+      security: [{ bearerAuth: [] }]
+      operationId: markDelivered
+      description: >
+        Records the caller's delivered receipt (idempotent) and notifies the
+        author. The REST twin of the WebSocket `ack` frame, for clients that
+        learn of a message outside the socket, such as a push notification.
+      responses:
+        "204":
+          description: Recorded
+        "403":
+          description: Caller is not a member of the message's room
+        "404":
+          description: Unknown message
+
   /messages/{messageId}/reactions:
     parameters:
       - $ref: "#/components/parameters/MessageId"

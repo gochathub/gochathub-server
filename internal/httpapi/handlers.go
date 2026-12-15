@@ -636,6 +636,17 @@ func (a *API) handleGetMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, msg)
 }
 
+// handleMarkDelivered: the REST twin of the WS ack frame, for clients that learn
+// of a message outside the socket (a push).
+func (a *API) handleMarkDelivered(w http.ResponseWriter, r *http.Request) {
+	p, _ := principalFrom(r.Context())
+	if err := a.svc.Messages.SocketAck(r.Context(), p.UserID, r.PathValue("messageId")); err != nil {
+		a.mapError(w, err)
+		return
+	}
+	w.WriteHeader(204)
+}
+
 func (a *API) handleEditMessage(w http.ResponseWriter, r *http.Request) {
 	p, _ := principalFrom(r.Context())
 	var in service.MessageEditInput
