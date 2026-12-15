@@ -66,6 +66,18 @@ func (s *Store) CreatePushEndpoint(ctx context.Context, e *PushEndpointRow) erro
 	).Scan(&e.CreatedAt, &e.LastSeenAt)
 }
 
+// DeleteDevicesByEndpoint removes every device registered with this connector
+// endpoint (cascades to push_endpoints). The endpoint URL is the client's
+// secret, so whoever presents it again owns it: a reinstall, lost device id or
+// account switch replaces the old registration instead of colliding on the
+// unique endpoint.
+func (s *Store) DeleteDevicesByEndpoint(ctx context.Context, endpoint string) error {
+	_, err := s.Q.Exec(ctx, `
+		DELETE FROM devices WHERE id IN (SELECT device_id FROM push_endpoints WHERE endpoint = $1)`,
+		endpoint)
+	return err
+}
+
 // ValidatePushEndpoint clears the ping hash and stamps validated_at once the
 // client proves receipt of the ping token.
 func (s *Store) ValidatePushEndpoint(ctx context.Context, endpointID string) error {

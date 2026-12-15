@@ -765,6 +765,27 @@ func TestDevicesPushRegistration(t *testing.T) {
 	alice.do("DELETE", "/api/v1/devices/"+deviceID, nil, 204)
 }
 
+// TestDevicesRegisterSameEndpointTwice: an app reinstall or lost device id
+// re-registers the same connector endpoint; that must succeed (was a 500 on
+// push_endpoints_endpoint_key) and only the newest registration stays live.
+func TestDevicesRegisterSameEndpointTwice(t *testing.T) {
+	url := testURL(t)
+	ts, svc := newServer(t, url, nil)
+	seedUsers(t, svc, "dupalice")
+	alice := (&client{t: t, b: ts.URL}).forUser(svc, "dupalice")
+	body := map[string]any{
+		"platform": "android", "client_name": "c",
+		"push_registration": map[string]any{
+			"endpoint": "https://ntfy.example/up/dup", "public_key": "pk", "auth_secret": "au",
+		},
+	}
+	first := alice.do("POST", "/api/v1/devices", body, 201)
+	second := alice.do("POST", "/api/v1/devices", body, 201)
+	if alice.str(first, "device_id") == alice.str(second, "device_id") {
+		t.Fatalf("expected a new device id: %v %v", first, second)
+	}
+}
+
 // TestDevicesRenew: clients re-send the same endpoint on every app start;
 // renewal must accept it for unvalidated and validated registrations.
 func TestDevicesRenew(t *testing.T) {

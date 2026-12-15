@@ -91,6 +91,9 @@ type Room struct {
 	LastMessage          *RoomLastMessage `json:"last_message,omitempty"`
 	FirstUnreadMessageID *string          `json:"first_unread_message_id,omitempty"`
 	PeerOnline           bool             `json:"peer_online,omitempty"`
+	// Peer is the other member of a direct room (public profile), so clients
+	// need no members call per DM; omitted on other room types.
+	Peer *User `json:"peer,omitempty"`
 	// Source marks cross-server rooms from a live Rocket.Chat bridge
 	// (docs/ROCKETCHAT-INTEGRATION.md); omitted entirely for native rooms.
 	Source string `json:"source,omitempty"`

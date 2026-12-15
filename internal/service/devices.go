@@ -70,6 +70,9 @@ func (ds *DeviceService) Register(ctx context.Context, p Principal, in RegisterI
 	sum := sha256.Sum256([]byte(token))
 	e.ValidateHash = sum[:]
 	err := ds.App.Store.WithTx(ctx, func(tx *store.Store) error {
+		if err := tx.DeleteDevicesByEndpoint(ctx, e.Endpoint); err != nil {
+			return err
+		}
 		if err := tx.CreateDevice(ctx, d); err != nil {
 			return err
 		}

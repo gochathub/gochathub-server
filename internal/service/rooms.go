@@ -176,9 +176,35 @@ func (rs *RoomService) List(ctx context.Context, p Principal) ([]model.Room, err
 	if err != nil {
 		return nil, fmt.Errorf("list rooms: %w", err)
 	}
+	// DM peers in one query (clients otherwise call /members once per DM)
+	var peerIDs []string
+	for _, r := range rows {
+		if r.PeerID != nil {
+			peerIDs = append(peerIDs, *r.PeerID)
+		}
+	}
+	peers := map[string]model.User{}
+	if len(peerIDs) > 0 {
+		prof, err := rs.App.Store.UsersByIDs(ctx, peerIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list peers: %w", err)
+		}
+		for _, row := range prof {
+			u, err := rs.App.Users.PublicUser(ctx, row)
+			if err != nil {
+				return nil, err
+			}
+			peers[row.ID] = u
+		}
+	}
 	out := make([]model.Room, 0, len(rows))
 	for _, r := range rows {
 		m := rs.toModel(ctx, r.RoomRow, r.MyRole, r.UnreadCount)
+		if r.PeerID != nil {
+			if u, ok := peers[*r.PeerID]; ok {
+				m.Peer = &u
+			}
+		}
 		if lm := r.LastMsg; lm != nil {
 			m.LastMessage = &model.RoomLastMessage{ID: lm.ID, AuthorID: lm.AuthorID, AuthorName: lm.AuthorName,
 				Body: lm.Body, HasAttachment: lm.HasAttachment, CreatedAt: lm.CreatedAt}

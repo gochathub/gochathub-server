@@ -135,6 +135,12 @@ type LastMessageRow struct {
 // filters). Unread counts come from receipts not yet read.
 func (s *Store) ListRoomsForUser(ctx context.Context, userID string) ([]RoomSummaryRow, error) {
 	rows, err := s.Q.Query(ctx, `
+		WITH unread AS (
+			SELECT ms.room_id, ms.id, ms.created_at
+			FROM message_receipts mr
+			JOIN messages ms ON ms.id = mr.message_id AND ms.deleted_at IS NULL
+			WHERE mr.user_id = $1 AND mr.read_at IS NULL
+		)
 		SELECT r.id, r.type::text, r.name, r.description, r.avatar_attachment_id::text,
 			r.created_by, r.pinned_message_id::text, r.archived_at, r.created_at, r.updated_at,
 			r.source, r.source_rid, r.source_synced_at,
@@ -143,16 +149,15 @@ func (s *Store) ListRoomsForUser(ctx context.Context, userID string) ([]RoomSumm
 			m.last_read_message_id::text,
 			mc.member_count,
 			lm.id, lm.author_id, lm.author_name, lm.body, lm.created_at, lm.has_attachment,
-			fu.id,
+			rc.first_id,
 			peer.id, peer.preferences
 		FROM room_members m
 		JOIN rooms r ON r.id = m.room_id
-		LEFT JOIN LATERAL (
-			SELECT count(*) AS unread
-			FROM message_receipts mr
-			JOIN messages ms ON ms.id = mr.message_id AND ms.room_id = m.room_id AND ms.deleted_at IS NULL
-			WHERE mr.user_id = m.user_id AND mr.read_at IS NULL
-		) rc ON true
+		LEFT JOIN (
+			SELECT room_id, count(*) AS unread,
+				(array_agg(id::text ORDER BY created_at, id))[1] AS first_id
+			FROM unread GROUP BY room_id
+		) rc ON rc.room_id = m.room_id
 		LEFT JOIN LATERAL (
 			SELECT count(*) AS member_count FROM room_members x WHERE x.room_id = r.id
 		) mc ON true
@@ -165,13 +170,6 @@ func (s *Store) ListRoomsForUser(ctx context.Context, userID string) ([]RoomSumm
 			WHERE ms.room_id = r.id AND ms.deleted_at IS NULL
 			ORDER BY ms.created_at DESC, ms.id DESC LIMIT 1
 		) lm ON true
-		LEFT JOIN LATERAL (
-			SELECT ms.id::text AS id
-			FROM message_receipts mr
-			JOIN messages ms ON ms.id = mr.message_id AND ms.room_id = r.id AND ms.deleted_at IS NULL
-			WHERE mr.user_id = m.user_id AND mr.read_at IS NULL
-			ORDER BY ms.created_at, ms.id LIMIT 1
-		) fu ON true
 		LEFT JOIN LATERAL (
 			SELECT x.user_id::text AS id, pu.preferences
 			FROM room_members x JOIN users pu ON pu.id = x.user_id

@@ -77,4 +77,14 @@ func TestRoomListExtras(t *testing.T) {
 	if find(alice, roomID)["peer_online"] != nil {
 		t.Fatal("peer_online on a non-direct room")
 	}
+
+	// peer: the DM counterpart rides the list so clients skip a members call
+	// per direct room; absent on group rooms
+	peer, _ := find(alice, dmID)["peer"].(map[string]any)
+	if peer == nil || peer["id"] != bobID || peer["username"] != "xbob" {
+		t.Fatalf("direct room peer = %v", find(alice, dmID)["peer"])
+	}
+	if find(alice, roomID)["peer"] != nil {
+		t.Fatal("peer on a non-direct room")
+	}
 }

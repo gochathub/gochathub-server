@@ -2474,6 +2474,12 @@ components:
             has `last_seen_visible` on; absent otherwise (offline, unknown or
             hidden are indistinguishable). Live changes arrive as
             `presence.changed`.
+        peer:
+          $ref: '#/components/schemas/User'
+          description: >
+            Room lists, direct rooms only. The other member's public profile
+            (last-seen gated by their preference), so clients need no members
+            call per direct room; absent on other room types.
         source:
           type: string
           description: >
