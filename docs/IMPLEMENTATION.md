@@ -88,6 +88,7 @@ on-device Android distributor test, idempotency keys, rate-limit tests.
 - [x] Web Push encryption/delivery code (webpush-go, aes128gcm/RFC 8291, VAPID 8292, SSRF guard).
 - [x] Integration test against the live self-hosted ntfy (`internal/push/live_test.go` + `TestLivePush*`): RFC 8291 roundtrip, validation ping §3.3, message push delivery — 2026-10-06.
 - [x] Notification preferences wired end-to-end (`/users/me/notifications` → push policy → live delivery tested).
+- [x] Email digest of unread messages (ADR-029): opt-in with confirm link, Postmark delivery check, admin alerts, web and Android settings. Not yet run against live Postmark.
 - [ ] Android distributor on-device test (ntfy Android app + our connector path) — needs a device, not a server concern.
 
 ## Inbound webhooks (docs/WEBHOOKS.md, ADR-020..022)
