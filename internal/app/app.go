@@ -93,6 +93,7 @@ func WireServices(app *service.App, log *slog.Logger, sessionTTL time.Duration) 
 	app.Webhooks = &service.WebhookService{App: app}
 	app.MailCfg = &service.MailSettings{App: app}
 	app.Signup = &service.SignupInviteService{App: app, Mail: app.MailCfg}
+	app.Digest = &service.DigestService{App: app}
 }
 
 func storageFor(ctx context.Context, cfg *config.Config) (service.Storage, error) {

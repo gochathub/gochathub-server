@@ -337,6 +337,91 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
 
+  /users/me/email-digest:
+    get:
+      tags: [users]
+      security: [{ bearerAuth: [] }]
+      operationId: getEmailDigest
+      description: >
+        Caller's email notification setting for unread messages. `available` is
+        false unless the server's mail provider is Postmark and ORIGIN is set.
+      responses:
+        "200":
+          description: Current setting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailDigest"
+    put:
+      tags: [users]
+      security: [{ bearerAuth: [] }]
+      operationId: setEmailDigest
+      description: >
+        Turn email notifications on (delay in minutes: 5, 15, 30 or 60) or off
+        (`null`). A new or changed address, or a setting disabled by a bounce,
+        starts over: a confirmation email is sent and digests begin only after
+        the link is confirmed. No message text is ever emailed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delay_minutes]
+              properties:
+                delay_minutes:
+                  type: integer
+                  nullable: true
+                  enum: [5, 15, 30, 60, null]
+      responses:
+        "200":
+          description: Updated setting
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailDigest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          description: Too many confirmation emails (3 per hour)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "503":
+          description: Mail provider is not Postmark, or ORIGIN is unset
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /email-digest/confirm:
+    post:
+      tags: [users]
+      security: []
+      operationId: confirmEmailDigest
+      description: >
+        Confirm the address with the token from the emailed link's `#token=`
+        fragment. Unknown, expired and used tokens are indistinguishable (404).
+        Shares the login rate limit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignupLookupRequest"
+      responses:
+        "204":
+          description: Confirmed
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          description: Rate limited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /users/me/password:
     patch:
       tags: [users]
@@ -2875,6 +2960,28 @@ components:
       properties:
         token:
           type: string
+
+    EmailDigest:
+      type: object
+      required: [delay_minutes, confirmed, available]
+      properties:
+        delay_minutes:
+          type: integer
+          nullable: true
+          description: Minutes an unread message waits before an email; null = off.
+        email:
+          type: string
+          description: The account's address (omitted when none is set).
+        confirmed:
+          type: boolean
+        disabled_reason:
+          type: string
+          description: >
+            Set when the server turned it off: bounced, suppressed (spam
+            complaint or provider suppression) or rejected (invalid or
+            inactive address). Cleared by enabling again and confirming.
+        available:
+          type: boolean
 
     SignupRequest:
       type: object

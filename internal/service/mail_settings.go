@@ -278,6 +278,34 @@ func (m *MailSettings) Send(ctx context.Context, msg Mail) error {
 	return s.Send(ctx, msg)
 }
 
+// MailError is a provider rejection at send time; Code is the provider's own
+// error code (Postmark ErrorCode), HTTP the response status.
+type MailError struct {
+	HTTP, Code int
+	Message    string
+}
+
+func (e *MailError) Error() string {
+	return fmt.Sprintf("mail provider rejected send: HTTP %d, code %d: %s", e.HTTP, e.Code, e.Message)
+}
+
+// ErrNotTracked: the active provider cannot verify delivery (not Postmark, or
+// mail is unconfigured). Email digests stay off.
+var ErrNotTracked = errors.New("active mail provider does not support delivery tracking")
+
+// Tracked returns the active sender when it supports delivery verification.
+func (m *MailSettings) Tracked(ctx context.Context) (TrackedMailer, error) {
+	s, err := m.sender(ctx)
+	if err != nil {
+		return nil, err
+	}
+	t, ok := s.(TrackedMailer)
+	if !ok {
+		return nil, ErrNotTracked
+	}
+	return t, nil
+}
+
 // MailProviderView is one provider's form plus its saved state; secret values
 // are never included, only has_secret flags.
 type MailProviderView struct {

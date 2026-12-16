@@ -18,14 +18,37 @@ var ErrMailFailed = errors.New("mail send failed")
 
 const signupInviteTTL = 7 * 24 * time.Hour
 
-// Mail is a plain-text message.
-type Mail struct{ To, Subject, Body string }
+// Mail is a plain-text message. Stream, Tag and Metadata are honoured by
+// providers that support them (Postmark) and ignored by the rest.
+type Mail struct {
+	To, Subject, Body string
+	Stream, Tag       string
+	Metadata          map[string]string
+}
 
 // Mailer is the outbound email boundary (admin-configured SMTP in prod, a fake
 // in tests). Enabled false switches the signup-invite feature off.
 type Mailer interface {
 	Send(ctx context.Context, m Mail) error
 	Enabled(ctx context.Context) bool
+}
+
+// MailStatus is what the provider reports for one sent message.
+type MailStatus struct {
+	Delivered  bool
+	Bounced    bool   // any Bounced event
+	Suppressed bool   // address suppressed (spam complaint, manual, hard bounce)
+	Transient  bool   // a delay event was seen
+	Detail     string // provider text for the worst event, bounded
+}
+
+// TrackedMailer is the optional capability behind delivery verification:
+// the provider returns an id at send time and can report status later.
+// Only Postmark implements it.
+type TrackedMailer interface {
+	Mailer
+	SendTracked(ctx context.Context, m Mail) (id string, err error)
+	Status(ctx context.Context, id string) (MailStatus, error)
 }
 
 // SignupInviteService manages email signup invites (ADR-026). !Mail.Enabled

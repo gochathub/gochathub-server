@@ -104,12 +104,133 @@ type Postmark struct {
 }
 
 func (p *Postmark) Send(ctx context.Context, m service.Mail) error {
-	body := map[string]string{"From": p.From, "To": m.To, "Subject": m.Subject, "TextBody": m.Body}
-	if p.Stream != "" {
-		body["MessageStream"] = p.Stream
+	_, err := p.SendTracked(ctx, m)
+	return err
+}
+
+// SendTracked posts the message with open and link tracking off (link
+// rewriting would break one-time token links) and returns Postmark's
+// MessageID. Mail.Stream overrides the configured stream. Postmark failures
+// come back as *service.MailError carrying its ErrorCode.
+func (p *Postmark) SendTracked(ctx context.Context, m service.Mail) (string, error) {
+	body := map[string]any{
+		"From": p.From, "To": m.To, "Subject": m.Subject, "TextBody": m.Body,
+		"TrackOpens": false, "TrackLinks": "None",
 	}
-	return postJSON(ctx, base(p.BaseURL, "https://api.postmarkapp.com")+"/email",
-		map[string]string{"X-Postmark-Server-Token": p.Token}, body, 200)
+	stream := m.Stream
+	if stream == "" {
+		stream = p.Stream
+	}
+	if stream != "" {
+		body["MessageStream"] = stream
+	}
+	if m.Tag != "" {
+		body["Tag"] = m.Tag
+	}
+	if len(m.Metadata) > 0 {
+		body["Metadata"] = m.Metadata
+	}
+	raw, status, err := p.do(ctx, http.MethodPost, "/email", body)
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		ErrorCode int
+		Message   string
+		MessageID string
+	}
+	_ = json.Unmarshal(raw, &r)
+	if status != 200 || r.ErrorCode != 0 {
+		return "", &service.MailError{HTTP: status, Code: r.ErrorCode, Message: truncate(r.Message, 300)}
+	}
+	return r.MessageID, nil
+}
+
+// Status reads GET /messages/outbound/{id}/details and folds MessageEvents
+// into a MailStatus. A message with no terminal event yet is all-false.
+func (p *Postmark) Status(ctx context.Context, id string) (service.MailStatus, error) {
+	raw, status, err := p.do(ctx, http.MethodGet, "/messages/outbound/"+url.PathEscape(id)+"/details", nil)
+	if err != nil {
+		return service.MailStatus{}, err
+	}
+	if status != 200 {
+		return service.MailStatus{}, fmt.Errorf("postmark details: HTTP %d", status)
+	}
+	var d struct {
+		MessageEvents []struct {
+			Type    string
+			Details map[string]any
+		}
+	}
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return service.MailStatus{}, fmt.Errorf("postmark details: %w", err)
+	}
+	var st service.MailStatus
+	for _, e := range d.MessageEvents {
+		text := func(keys ...string) string {
+			for _, k := range keys {
+				if s, ok := e.Details[k].(string); ok && s != "" {
+					return truncate(s, 300)
+				}
+			}
+			return ""
+		}
+		switch e.Type {
+		case "Delivered":
+			st.Delivered = true
+		case "Bounced":
+			st.Bounced = true
+			st.Detail = text("Summary")
+		case "SubscriptionChanged":
+			if strings.EqualFold(fmt.Sprint(e.Details["SuppressSending"]), "true") {
+				st.Suppressed = true
+				if st.Detail == "" {
+					st.Detail = "address suppressed by Postmark (origin: " + text("Origin") + ")"
+				}
+			}
+		case "Transient":
+			st.Transient = true
+			if st.Detail == "" {
+				st.Detail = text("DeliveryMessage")
+			}
+		}
+	}
+	return st, nil
+}
+
+// do performs one Postmark API call and returns the (bounded) body and status.
+func (p *Postmark) do(ctx context.Context, method, path string, payload any) ([]byte, int, error) {
+	var rd io.Reader
+	if payload != nil {
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return nil, 0, err
+		}
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base(p.BaseURL, "https://api.postmarkapp.com")+path, rd)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-Postmark-Server-Token", p.Token)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := api.Do(req)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s: %w", req.URL.Host, err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	return raw, res.StatusCode, nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
 
 // SendGrid v3 mail/send (202 Accepted).

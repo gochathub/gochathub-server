@@ -54,9 +54,12 @@ func TestProviderRequests(t *testing.T) {
 		if s.method != "POST" || s.path != "/email" || s.h.Get("X-Postmark-Server-Token") != "tok" {
 			t.Fatalf("%+v", s)
 		}
-		var pm map[string]string
-		if err := json.Unmarshal([]byte(s.body), &pm); err != nil || pm["From"] != "Chat <c@x.test>" || pm["To"] != "to@x.test" || pm["TextBody"] == "" || pm["MessageStream"] != "" {
+		var pm map[string]any
+		if err := json.Unmarshal([]byte(s.body), &pm); err != nil || pm["From"] != "Chat <c@x.test>" || pm["To"] != "to@x.test" || pm["TextBody"] == "" || pm["MessageStream"] != nil {
 			t.Fatalf("postmark body: %s", s.body)
+		}
+		if pm["TrackOpens"] != false || pm["TrackLinks"] != "None" {
+			t.Fatalf("tracking must be off: %s", s.body)
 		}
 	})
 	t.Run("sendgrid", func(t *testing.T) {
@@ -144,12 +147,12 @@ func TestNewUnknownProvider(t *testing.T) {
 
 func TestPostmarkMessageStream(t *testing.T) {
 	ctx := context.Background()
-	body := func(stream string) map[string]string {
+	body := func(stream string) map[string]any {
 		srv, s := fake(t, 200, `{"ErrorCode":0}`)
 		if err := (&Postmark{Token: "t", From: "c@x.test", Stream: stream, BaseURL: srv.URL}).Send(ctx, msg); err != nil {
 			t.Fatal(err)
 		}
-		var m map[string]string
+		var m map[string]any
 		if err := json.Unmarshal([]byte(s.body), &m); err != nil {
 			t.Fatal(err)
 		}

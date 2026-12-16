@@ -20,7 +20,7 @@ func TestWantsPush(t *testing.T) {
 		{"never silences all", "never", false, false, false},
 	}
 	for _, c := range cases {
-		if got := wantsPush(c.mode, c.isDirect, c.mentioned); got != c.want {
+		if got := WantsPush(c.mode, c.isDirect, c.mentioned); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
 	}

@@ -105,6 +105,9 @@ func (a *API) routes() {
 	mux.Handle("PATCH /api/v1/users/me/preferences", a.chain(true, http.HandlerFunc(a.handlePatchPrefs)))
 	mux.Handle("GET /api/v1/users/me/notifications", a.chain(true, http.HandlerFunc(a.handleListNotifModes)))
 	mux.Handle("POST /api/v1/users/me/notifications", a.chain(true, http.HandlerFunc(a.handleSetNotifMode)))
+	mux.Handle("GET /api/v1/users/me/email-digest", a.chain(true, http.HandlerFunc(a.handleGetEmailDigest)))
+	mux.Handle("PUT /api/v1/users/me/email-digest", a.chain(true, http.HandlerFunc(a.handleSetEmailDigest)))
+	mux.Handle("POST /api/v1/email-digest/confirm", a.chain(false, http.HandlerFunc(a.handleConfirmEmailDigest)))
 	mux.Handle("GET /api/v1/users/search", a.chain(true, http.HandlerFunc(a.handleSearchUsers)))
 	mux.Handle("GET /api/v1/users/{userId}", a.chain(true, http.HandlerFunc(a.handleGetUser)))
 
@@ -317,6 +320,10 @@ func (a *API) mapError(w http.ResponseWriter, err error) {
 		writeError(w, 404, "not_found", "not found")
 	case errors.Is(err, service.ErrMailFailed):
 		writeError(w, 502, "mail_failed", "invite saved but the email could not be sent; resend it")
+	case errors.Is(err, service.ErrUnavailable):
+		writeError(w, 503, "unavailable", "email notifications are not available on this server")
+	case errors.Is(err, service.ErrTooMany):
+		writeError(w, 429, "rate_limited", "too many requests; try again later")
 	case errors.Is(err, service.ErrConflict):
 		writeError(w, 409, "conflict", "duplicate or closed")
 	default:

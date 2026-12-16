@@ -61,6 +61,7 @@ type App struct {
 	Webhooks    *WebhookService
 	Signup      *SignupInviteService // mail via MailCfg: off until an admin saves SMTP settings
 	MailCfg     *MailSettings
+	Digest      *DigestService // email digests for unread messages; needs Postmark + ORIGIN
 }
 
 // PushSender is the push boundary. Push is a delivery optimization; never

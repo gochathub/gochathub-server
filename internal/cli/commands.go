@@ -46,6 +46,7 @@ func serveCmd() *cobra.Command {
 			if bridge != nil {
 				go bridge.Run(ctx)
 			}
+			go svc.Digest.Run(ctx)
 			api := httpapi.New(svc, hub, b.log, b.cfg)
 			srv := &http.Server{
 				Addr:              b.cfg.ListenAddr,

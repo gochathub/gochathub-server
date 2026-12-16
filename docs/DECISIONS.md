@@ -225,3 +225,15 @@ Amends ADR-023 (channels out of scope) after production showed a linked account 
 - **Bug**: the first sync (no `updatedSince`) read only the `subscriptions` key. Current Rocket.Chat servers answer `{update, remove, success}` with or without `updatedSince`, so the first sync saw zero rooms, never set the watermark, and repeated forever. `listSubs` now merges `subscriptions` (legacy) and `update`. The test fixture emits the real shape.
 - **Channels (`t=c`) are mirrored** as owner-only `private` local rooms, never `public`: a public local room would show up for other users, while the mirror is per owner (ADR-024). History comes from `channels.history`; direct rooms still use `dm.history` with the `im.history` fallback and private groups `groups.history`. `history` now takes the RC subscription type instead of the local room type, since `private` no longer identifies the endpoint.
 - **Unchanged**: livechat (`t=l`) is ignored; thread replies, edits/deletes back, reactions and attachments stay out of scope (ADR-023).
+
+## ADR-029: Email digests for unread messages (Postmark only)
+
+Detail: `docs/EMAIL_DIGEST_DESIGN.md`. Extends ADR-026 (outbound mail) and keeps ADR-003 (push/email are delivery optimizations, PostgreSQL stays authoritative).
+
+- **Opt-in, confirmed**: `PUT /users/me/email-digest` (delay 5/15/30/60 min, default off). Enabling emails a confirm link (`POST /email-digest/confirm`); digests start after the click. Changing `users.email` deactivates it until reconfirmed.
+- **Trigger**: a message still unread (`message_receipts.read_at IS NULL`) after the delay, for users with no WS connection and not seen in 5 min, filtered by the push policy (`push.WantsPush`, incl. per-room overrides). One digest per user+room, 1 h cooldown, reset by a read. No message text is ever emailed. Messages older than 24 h or than the confirmation never qualify.
+- **At-most-once**: the `email_digests` row is written before the provider call; a crash leaves a `sending` row that holds the cooldown and is failed after 10 min.
+- **Postmark only**: the feature needs delivery verification, so it requires the active provider to implement `service.TrackedMailer` (`SendTracked` returns the Postmark `MessageID`, `Status` reads `GET /messages/outbound/{id}/details`). Stream `chat-digests`, tracking off. Verification is polling (no inbound webhook, no webhook credentials); delivered mails are re-checked for 24 h to catch a later spam complaint.
+- **Bounce / suppression / rejected recipient** turn the setting off with a `disabled_reason`; the user sees it in settings.
+- **Admin alerts**: every outcome other than delivered (send errors, any Bounced event, suppression, no verdict after 1 h, interrupted send) is written to `audit_log` and DMed to every enabled admin by the bot `bot-mail-alerts`. Config-class failures are throttled to one alert per cause per hour (`mail_alert_state`); the alert names the user and email address.
+- **Where**: `service.DigestService` (settings API, worker, alerts), started from `serve`; single instance, no advisory lock (ponytail).

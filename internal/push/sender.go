@@ -117,7 +117,7 @@ func (s *Sender) NotifyMessage(ctx context.Context, roomID, messageID, authorID 
 		if err != nil {
 			mode = "mentions" // no default row is written at user creation
 		}
-		if !wantsPush(mode, isDirect, mentionSet[uid]) {
+		if !WantsPush(mode, isDirect, mentionSet[uid]) {
 			continue
 		}
 		if s.ActiveIn != nil && s.ActiveIn(uid, roomID) {
@@ -153,10 +153,10 @@ func (s *Sender) NotifyMessage(ctx context.Context, roomID, messageID, authorID 
 	}
 }
 
-// wantsPush is the per-member policy. Direct messages always notify unless
-// the member chose "never": a DM is addressed to them, so "mentions" (the
-// default) includes it.
-func wantsPush(mode string, isDirect, mentioned bool) bool {
+// WantsPush is the per-member policy (also used by email digests). Direct
+// messages always notify unless the member chose "never": a DM is addressed to
+// them, so "mentions" (the default) includes it.
+func WantsPush(mode string, isDirect, mentioned bool) bool {
 	switch mode {
 	case "all":
 		return true
