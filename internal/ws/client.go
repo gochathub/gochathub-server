@@ -18,6 +18,7 @@ type clientConn struct {
 	hub    *Hub
 	UserID string
 	ctx    context.Context
+	cancel context.CancelFunc
 	conn   *websocket.Conn
 	outbox chan model.WSEnvelope
 
@@ -53,11 +54,14 @@ func (h *Hub) Serve(ctx context.Context, w http.ResponseWriter, r *http.Request,
 	}
 	h.Log.InfoContext(ctx, "ws accepted", "user", userID)
 	defer conn.Close(websocket.StatusInternalError, "server closed")
+	// r.Context() stays live while we block in the handler; the client
+	// going away cancels it, and so does Hub.DropUser.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	c := &clientConn{
 		hub:    h,
 		UserID: userID,
-		// r.Context() stays live while we block in the handler; the client
-		// going away cancels it.
+		cancel: cancel,
 		ctx:    ctx,
 		conn:   conn,
 		outbox: make(chan model.WSEnvelope, 64),

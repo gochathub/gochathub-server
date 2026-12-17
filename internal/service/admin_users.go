@@ -227,6 +227,9 @@ func (s *AdminUserService) SetEnabled(ctx context.Context, p Principal, userID s
 		return auditUser(ctx, tx, p, action, row.ID, []byte(`{}`))
 	})
 	if err == nil {
+		if !enabled {
+			s.dropSockets(row.ID)
+		}
 		s.notify(ctx, p, row, "Your account was "+map[bool]string{true: "enabled", false: "disabled"}[enabled])
 	}
 	return err
@@ -302,6 +305,7 @@ func (s *AdminUserService) SetPassword(ctx context.Context, p Principal, userID,
 		return auditUser(ctx, tx, p, "admin.user.passwd", row.ID, []byte(`{}`))
 	})
 	if err == nil {
+		s.dropSockets(row.ID)
 		s.notify(ctx, p, row, "Your password was reset by an administrator; sign in with the password they gave you")
 	}
 	return err
@@ -328,6 +332,7 @@ func (s *AdminUserService) ResetTOTP(ctx context.Context, p Principal, userID st
 		return auditUser(ctx, tx, p, "admin.user.2fa_reset", row.ID, []byte(`{}`))
 	})
 	if err == nil {
+		s.dropSockets(row.ID)
 		s.notify(ctx, p, row, "Your two-factor authentication was removed")
 	}
 	return err
@@ -356,6 +361,7 @@ func (s *AdminUserService) ResetPasskeys(ctx context.Context, p Principal, userI
 		return auditUser(ctx, tx, p, "admin.user.passkey_reset", row.ID, []byte(`{}`))
 	})
 	if err == nil {
+		s.dropSockets(row.ID)
 		s.notify(ctx, p, row, "Your passkeys were removed")
 	}
 	return n, err
@@ -389,9 +395,17 @@ func (s *AdminUserService) Delete(ctx context.Context, p Principal, userID strin
 		return auditUser(ctx, tx, p, "admin.user.delete", row.ID, detail)
 	})
 	if err == nil {
+		s.dropSockets(row.ID)
 		s.notify(ctx, p, row, "Your account was deleted")
 	}
 	return err
+}
+
+// dropSockets closes the user's open WebSockets; sessions are already revoked.
+func (s *AdminUserService) dropSockets(userID string) {
+	if s.App.Notify != nil {
+		s.App.Notify.DropUser(userID)
+	}
 }
 
 func (s *AdminUserService) SetNotifMode(ctx context.Context, p Principal, userID string, roomID *string, mode string) error {

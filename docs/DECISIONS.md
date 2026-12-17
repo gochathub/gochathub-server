@@ -249,4 +249,4 @@ Detail: `docs/ADMIN_USERS_DESIGN.md`.
 - **Notices**: every action emails the affected user via the admin-configured mailer, best effort; mail off/no address/send failure never blocks the action (failure → `admin.notice_failed`). The set password is never mailed.
 - **Out of scope**: direct create (use signup invites), emailed reset link, forced password change, admin edit of a user's digest delay/address (address needs the user's confirmation, ADR-029); admin can only turn a digest off.
 - **Schema**: migration 012 adds `audit_log_target_idx` only.
-- **Known gap**: an already-open WebSocket of a disabled/deleted user is not force-closed (sessions and tokens are revoked, so it ends at reconnect).
+- Open WebSockets: disable, delete, and password/2FA/passkey reset call `Notifier.DropUser`, which cancels every live socket of the user. Limit: the CLI is a separate process with no hub, so CLI disable/delete still ends sockets only at reconnect.

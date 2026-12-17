@@ -21,6 +21,9 @@ type Notifier interface {
 	// fan-out stops before the client relearns membership via REST.
 	RemoveFromRoom(userID, roomID string)
 	Connected(uid string) bool
+	// DropUser closes every live socket of a user (account disabled, deleted
+	// or credentials reset): revoked sessions alone don't end an open socket.
+	DropUser(userID string)
 }
 
 // RoomService owns room, membership, invitation, pinning, and read-state logic.

@@ -114,6 +114,19 @@ func (h *Hub) RemoveFromRoom(userID, roomID string) {
 	}
 }
 
+// DropUser implements service.Notifier: the account was disabled, deleted or
+// had its credentials reset, so every live socket of the user is closed.
+// Serve's deferred Disconnect prunes the index.
+func (h *Hub) DropUser(userID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.clients[userID] {
+		if c.cancel != nil {
+			c.cancel()
+		}
+	}
+}
+
 // SubscribedToRoom implements service.Notifier push suppression.
 func (h *Hub) SubscribedToRoom(userID, roomID string) bool {
 	h.mu.Lock()
