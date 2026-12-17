@@ -150,6 +150,19 @@ func (a *API) routes() {
 	mux.Handle("PUT /api/v1/admin/mail-settings/{provider}", a.chain(true, http.HandlerFunc(a.handleSaveMailProvider)))
 	mux.Handle("DELETE /api/v1/admin/mail-settings/{provider}", a.chain(true, http.HandlerFunc(a.handleClearMailProvider)))
 	mux.Handle("POST /api/v1/admin/mail-settings/test", a.chain(true, http.HandlerFunc(a.handleTestMailSettings)))
+	adm := func(h http.Handler) http.Handler { return a.chain(true, a.adminOnly(h)) }
+	// user management + audit viewer (docs/ADMIN_USERS_DESIGN.md): admin, session-only
+	mux.Handle("GET /api/v1/admin/users", adm(http.HandlerFunc(a.handleAdminListUsers)))
+	mux.Handle("GET /api/v1/admin/users/{userId}", adm(http.HandlerFunc(a.handleAdminGetUser)))
+	mux.Handle("PATCH /api/v1/admin/users/{userId}", adm(http.HandlerFunc(a.handleAdminPatchUser)))
+	mux.Handle("DELETE /api/v1/admin/users/{userId}", adm(a.handleAdminDeleteUser()))
+	mux.Handle("PUT /api/v1/admin/users/{userId}/role", adm(http.HandlerFunc(a.handleAdminSetRole)))
+	mux.Handle("PUT /api/v1/admin/users/{userId}/password", adm(a.handleAdminSetPassword()))
+	mux.Handle("DELETE /api/v1/admin/users/{userId}/2fa", adm(a.handleAdminResetTOTP()))
+	mux.Handle("DELETE /api/v1/admin/users/{userId}/passkeys", adm(http.HandlerFunc(a.handleAdminResetPasskeys)))
+	mux.Handle("POST /api/v1/admin/users/{userId}/notifications", adm(http.HandlerFunc(a.handleAdminSetNotif)))
+	mux.Handle("DELETE /api/v1/admin/users/{userId}/email-digest", adm(http.HandlerFunc(a.handleAdminDisableDigest)))
+	mux.Handle("GET /api/v1/admin/audit", adm(http.HandlerFunc(a.handleAdminAudit)))
 	mux.Handle("POST /api/v1/signup/lookup", a.chain(false, http.HandlerFunc(a.handleSignupLookup)))
 	mux.Handle("POST /api/v1/signup", a.chain(false, http.HandlerFunc(a.handleSignup)))
 

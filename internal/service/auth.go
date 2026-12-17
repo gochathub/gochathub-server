@@ -33,6 +33,7 @@ type Principal struct {
 	Kind      string // "session" | "api_token"
 	SessionID string
 	TokenID   string
+	IP        *string // request address; set by routes that audit with it (admin user management)
 }
 
 func (p Principal) IsAdmin() bool { return p.Role == "admin" }

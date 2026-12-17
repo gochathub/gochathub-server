@@ -212,3 +212,28 @@ func (a *AuthService) newBackupCodes(ctx context.Context, userID string) ([]stri
 	}
 	return codes, a.App.Store.ReplaceBackupCodes(ctx, userID, hashes)
 }
+
+// Reauth proves an acting session still belongs to its owner: the password,
+// plus a TOTP/backup code when 2FA is on. Used by destructive admin actions.
+func (a *AuthService) Reauth(ctx context.Context, userID, password, code string) error {
+	row, err := a.App.Store.UserByID(ctx, userID)
+	if err != nil {
+		return ErrUnauthorized
+	}
+	if ok, err := pwd.Verify(row.PasswordHash, password); err != nil || !ok {
+		return ErrUnauthorized
+	}
+	t, err := a.App.Store.TOTPByUser(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !t.Enabled) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if ok, err := a.checkSecondFactor(ctx, userID, t, code); err != nil {
+		return err
+	} else if !ok {
+		return ErrUnauthorized
+	}
+	return nil
+}

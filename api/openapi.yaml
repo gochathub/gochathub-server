@@ -1392,6 +1392,371 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /admin/users:
+    get:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminListUsers
+      description: >
+        Admin user management (docs/ADMIN_USERS_DESIGN.md). Browser sessions
+        only: API tokens get 403 on every `/admin/users*` and `/admin/audit`
+        route. Bridge shadow accounts are not listed.
+      parameters:
+        - in: query
+          name: q
+          schema:
+            type: string
+          description: Substring of username, display name or email.
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - in: query
+          name: offset
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserPage"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /admin/users/{userId}:
+    parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminGetUser
+      responses:
+        "200":
+          description: Account with security and notification state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserDetail"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminPatchUser
+      description: >
+        Enable or disable. Disabling revokes the user's sessions. 409 when the
+        admin disables themself or the last enabled admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        "200":
+          description: Updated account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUserDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminDeleteUser
+      description: >
+        Permanent delete. Re-authenticates the admin (password, plus `code`
+        when 2FA is on; 401 otherwise). 409 for self or the last enabled admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminReauth"
+      responses:
+        "204":
+          description: Deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/users/{userId}/role:
+    parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+    put:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminSetUserRole
+      description: >
+        Re-authenticates the admin. 409 for self-demotion or removing the last
+        enabled admin; 400 for bot accounts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/AdminReauth"
+                - type: object
+                  required: [role]
+                  properties:
+                    role:
+                      type: string
+                      enum: [user, moderator, admin]
+      responses:
+        "200":
+          description: Updated account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminUser"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /admin/users/{userId}/password:
+    parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+    put:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminSetUserPassword
+      description: >
+        Admin sets the password (min 8 chars) and the user's sessions are
+        revoked. Re-authenticates the admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/AdminReauth"
+                - type: object
+                  required: [new_password]
+                  properties:
+                    new_password:
+                      type: string
+      responses:
+        "204":
+          description: Password replaced
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/users/{userId}/2fa:
+    parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+    delete:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminResetUser2fa
+      description: Remove the user's two-factor auth and revoke their sessions. Re-authenticates the admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminReauth"
+      responses:
+        "204":
+          description: Removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/users/{userId}/passkeys:
+    parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+    delete:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminResetUserPasskeys
+      description: Remove all of the user's passkeys and revoke their sessions. Re-authenticates the admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminReauth"
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [removed]
+                properties:
+                  removed:
+                    type: integer
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/users/{userId}/notifications:
+    parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+    post:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminSetUserNotification
+      description: Set a user's notification mode (default or per room). Audited; the user is emailed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                room_id:
+                  type: string
+                  nullable: true
+                mode:
+                  type: string
+                  enum: [all, mentions, directs, never]
+      responses:
+        "204":
+          description: Set
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/users/{userId}/email-digest:
+    parameters:
+      - in: path
+        name: userId
+        required: true
+        schema:
+          type: string
+    delete:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminDisableUserDigest
+      description: Turn off the user's email digest; the user must reconfirm to resume.
+      responses:
+        "204":
+          description: Disabled
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /admin/audit:
+    get:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      operationId: adminListAudit
+      description: Audit log, newest first. Page with `next_before`.
+      parameters:
+        - in: query
+          name: action
+          schema:
+            type: string
+        - in: query
+          name: actor
+          schema:
+            type: string
+          description: Actor user id.
+        - in: query
+          name: target
+          schema:
+            type: string
+          description: Target id (user id for user actions).
+        - in: query
+          name: before
+          schema:
+            type: string
+            format: date-time
+        - in: query
+          name: limit
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /signup/lookup:
     post:
       tags: [auth]
@@ -2000,6 +2365,12 @@ components:
             $ref: "#/components/schemas/Error"
     NotFound:
       description: Not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: Conflicts with current state (self-action, last admin)
       content:
         application/json:
           schema:
@@ -2950,6 +3321,133 @@ components:
           type: string
           format: date-time
         used_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    AdminReauth:
+      type: object
+      required: [password]
+      description: >
+        The acting admin's own credentials. `code` (TOTP or backup code) is
+        required when the admin has 2FA enabled. After 5 failed attempts in
+        10 minutes every re-authenticated action returns 429 until the window
+        passes, even with the right password.
+      properties:
+        password:
+          type: string
+        code:
+          type: string
+
+    AdminUser:
+      type: object
+      required: [id, username, display_name, email, role, enabled, created_at, last_seen_at]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        display_name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+          enum: [user, moderator, admin, bot]
+        enabled:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    AdminUserPage:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AdminUser"
+        total:
+          type: integer
+
+    AdminUserDetail:
+      allOf:
+        - $ref: "#/components/schemas/AdminUser"
+        - type: object
+          required: [totp_enabled, passkey_count, session_count, notif_modes, digest]
+          properties:
+            totp_enabled:
+              type: boolean
+            passkey_count:
+              type: integer
+            session_count:
+              type: integer
+            notif_modes:
+              type: array
+              description: Explicit modes; empty `room_id` is the default.
+              items:
+                type: object
+                required: [room_id, mode]
+                properties:
+                  room_id:
+                    type: string
+                  mode:
+                    type: string
+            digest:
+              type: object
+              nullable: true
+              required: [enabled, delay]
+              properties:
+                enabled:
+                  type: boolean
+                delay:
+                  type: integer
+
+    AuditEntry:
+      type: object
+      required: [id, created_at, actor, action, target_type, target_id, detail, ip]
+      properties:
+        id:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        actor:
+          type: object
+          nullable: true
+          description: Null for CLI/system actions.
+          required: [id, username]
+          properties:
+            id:
+              type: string
+            username:
+              type: string
+        action:
+          type: string
+        target_type:
+          type: string
+        target_id:
+          type: string
+        detail:
+          type: object
+        ip:
+          type: string
+          nullable: true
+
+    AuditPage:
+      type: object
+      required: [items, next_before]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        next_before:
           type: string
           format: date-time
           nullable: true

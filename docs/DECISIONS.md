@@ -237,3 +237,16 @@ Detail: `docs/EMAIL_DIGEST_DESIGN.md`. Extends ADR-026 (outbound mail) and keeps
 - **Bounce / suppression / rejected recipient** turn the setting off with a `disabled_reason`; the user sees it in settings.
 - **Admin alerts**: every outcome other than delivered (send errors, any Bounced event, suppression, no verdict after 1 h, interrupted send) is written to `audit_log` and DMed to every enabled admin by the bot `bot-mail-alerts`. Config-class failures are throttled to one alert per cause per hour (`mail_alert_state`); the alert names the user and email address.
 - **Where**: `service.DigestService` (settings API, worker, alerts), started from `serve`; single instance, no advisory lock (ponytail).
+
+## ADR-030: Web admin user management
+
+Detail: `docs/ADMIN_USERS_DESIGN.md`.
+
+- **Access**: admin role AND browser session (`Principal.Kind == "session"`); API tokens get 403. Enforced by `adminOnly` middleware before any body is parsed, and again in `AdminUserService.Gate`.
+- **Re-auth is stateless**: role change, password set, 2FA/passkey reset and delete carry the acting admin's `password` (+ `code` when the admin has 2FA) in the body (`AuthService.Reauth`). No session-level proof, no new endpoint. Failures are audited (`admin.reauth_failed`) and share the login rate bucket.
+- **Guards**: self-disable/delete/demote and removing the last enabled admin → 409; the last-admin check row-locks enabled admins inside the tx. Shadow (`'!'`) accounts are invisible to every admin route; `bot` roles are not changeable.
+- **CLI untouched**: the CLI keeps its username-keyed methods and stays unrestricted (recovery path); the web service is a sibling, not a wrapper.
+- **Notices**: every action emails the affected user via the admin-configured mailer, best effort; mail off/no address/send failure never blocks the action (failure → `admin.notice_failed`). The set password is never mailed.
+- **Out of scope**: direct create (use signup invites), emailed reset link, forced password change, admin edit of a user's digest delay/address (address needs the user's confirmation, ADR-029); admin can only turn a digest off.
+- **Schema**: migration 012 adds `audit_log_target_idx` only.
+- **Known gap**: an already-open WebSocket of a disabled/deleted user is not force-closed (sessions and tokens are revoked, so it ends at reconnect).
