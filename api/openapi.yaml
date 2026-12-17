@@ -1490,7 +1490,9 @@ paths:
       operationId: adminDeleteUser
       description: >
         Permanent delete. Re-authenticates the admin (password, plus `code`
-        when 2FA is on; 401 otherwise). 409 for self or the last enabled admin.
+        when 2FA is on; 401 otherwise). 409 for self, the last enabled admin,
+        or a user with history (messages, rooms or webhooks are kept, so the
+        account can only be disabled); nothing is changed in that case.
       requestBody:
         required: true
         content:

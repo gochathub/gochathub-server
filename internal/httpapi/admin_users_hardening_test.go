@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/pquerna/otp/totp"
+
+	"github.com/gochathub/gochathub-server/internal/service"
 )
 
 // Admin actions record the client IP in the audit log.
@@ -74,4 +77,73 @@ func TestAdminUsersDropOpenSockets(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An unknown room_id is a 404, not an FK-violation 500 — admin and self routes.
+func TestNotifModeUnknownRoom(t *testing.T) {
+	e := newAdminEnv(t)
+	ghost := "01900000-0000-7000-8000-000000000000"
+	e.admin.do("POST", e.path("bob", "/notifications"), map[string]any{"room_id": ghost, "mode": "never"}, 404)
+	e.admin.do("POST", "/api/v1/users/me/notifications", map[string]any{"room_id": ghost, "mode": "never"}, 404)
+}
+
+// A user with message history cannot be hard-deleted (messages.author_id is
+// RESTRICT by design); that is a 409 the admin can act on, not a 500.
+func TestAdminUsersDeleteWithHistory(t *testing.T) {
+	e := newAdminEnv(t)
+	bob := e.anon.forUser(e.svc, "bob")
+	room := bob.str(bob.do("POST", "/api/v1/rooms", map[string]any{"type": "direct", "members": []string{e.ids["alice"]}}, 201), "id")
+	bob.do("POST", "/api/v1/rooms/"+room+"/messages", map[string]any{"body": "hi"}, 201)
+	e.admin.do("DELETE", e.path("bob"), rootAuth, 409)
+	e.admin.do("GET", e.path("bob"), nil, 200) // still there, nothing half-done
+	// a user with no history deletes fine and takes their memberships along
+	e.admin.do("DELETE", e.path("alice"), rootAuth, 204)
+}
+
+// A refused request (self-demote, short password) must not burn the admin's
+// single-use TOTP step.
+func TestAdminUsersGuardsBeforeReauth(t *testing.T) {
+	e := newAdminEnv(t)
+	ctx := context.Background()
+	const secret = "JBSWY3DPEHPK3PXP"
+	if _, err := e.svc.Store.SetPendingTOTP(ctx, e.ids["root"], secret); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Store.EnableTOTP(ctx, e.ids["root"]); err != nil {
+		t.Fatal(err)
+	}
+	clock := time.Now()
+	e.svc.Auth.Now = func() time.Time { return clock }
+	code, err := totp.GenerateCode(secret, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.admin.do("PUT", e.path("root", "/role"), map[string]any{"password": "pw-root", "code": code, "role": "user"}, 409)
+	e.admin.do("PUT", e.path("alice", "/password"), map[string]any{"password": "pw-root", "code": code, "new_password": "short"}, 400)
+	e.admin.do("DELETE", e.path("alice", "/2fa"), map[string]any{"password": "pw-root", "code": code}, 204)
+}
+
+// The notice mail must not hold the admin's request open.
+func TestAdminUsersNoticeIsAsync(t *testing.T) {
+	e := newAdminEnv(t)
+	release := make(chan struct{})
+	e.svc.AdminUsers.Mail = blockingMailer{release}
+	start := time.Now()
+	e.admin.do("PATCH", e.path("bob"), map[string]any{"enabled": false}, 200)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("request waited %v on the notice mail", d)
+	}
+	close(release)
+	e.svc.AdminUsers.Wait()
+}
+
+type blockingMailer struct{ release chan struct{} }
+
+func (b blockingMailer) Enabled(context.Context) bool { return true }
+func (b blockingMailer) Send(ctx context.Context, _ service.Mail) error {
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
+	return nil
 }

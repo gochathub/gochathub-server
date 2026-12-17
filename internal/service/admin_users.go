@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/gochathub/gochathub-server/internal/pwd"
@@ -17,7 +18,12 @@ type AdminUserService struct {
 	App  *App
 	Auth *AuthService
 	Mail Mailer
+
+	notices sync.WaitGroup // in-flight notice mails
 }
+
+// Wait blocks until every queued notice mail has been tried (tests, shutdown).
+func (s *AdminUserService) Wait() { s.notices.Wait() }
 
 type Reauth struct{ Password, Code string }
 
@@ -248,14 +254,11 @@ func (s *AdminUserService) SetRole(ctx context.Context, p Principal, userID, rol
 	if err != nil {
 		return AdminUser{}, err
 	}
-	if row.Role == "bot" {
-		return AdminUser{}, bad("bot accounts have no changeable role")
+	if row.ID == p.UserID && role != "admin" {
+		return AdminUser{}, ErrConflict
 	}
 	if err := s.reauth(ctx, p, ra); err != nil {
 		return AdminUser{}, err
-	}
-	if row.ID == p.UserID && role != "admin" {
-		return AdminUser{}, ErrConflict
 	}
 	err = s.App.Store.WithTx(ctx, func(tx *store.Store) error {
 		if role != "admin" {
@@ -285,11 +288,11 @@ func (s *AdminUserService) SetPassword(ctx context.Context, p Principal, userID,
 	if err != nil {
 		return err
 	}
-	if err := s.reauth(ctx, p, ra); err != nil {
-		return err
-	}
 	if len(newPassword) < 8 {
 		return bad("new password must be at least 8 characters")
+	}
+	if err := s.reauth(ctx, p, ra); err != nil {
+		return err
 	}
 	hash, err := pwd.Hash(newPassword)
 	if err != nil {
@@ -394,6 +397,11 @@ func (s *AdminUserService) Delete(ctx context.Context, p Principal, userID strin
 		detail, _ := json.Marshal(map[string]string{"username": row.Username})
 		return auditUser(ctx, tx, p, "admin.user.delete", row.ID, detail)
 	})
+	if store.IsFKViolation(err) {
+		// messages, revisions, rooms and webhooks reference the user with
+		// RESTRICT (history is kept); the whole tx rolled back. Disable instead.
+		return ErrConflict
+	}
 	if err == nil {
 		s.dropSockets(row.ID)
 		s.notify(ctx, p, row, "Your account was deleted")
@@ -487,16 +495,23 @@ func (s *AdminUserService) notify(ctx context.Context, p Principal, target store
 	if s.Mail == nil || target.Email == nil || !s.Mail.Enabled(ctx) {
 		return
 	}
-	mctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	err := s.Mail.Send(mctx, Mail{
+	m := Mail{
 		To:      *target.Email,
 		Subject: "Account change on goChatHub",
 		Body: fmt.Sprintf("%s.\n\nThis was done by an administrator (%s). If you did not expect it, contact your server admin.\n",
 			what, p.Username),
-	})
-	if err != nil {
-		s.App.Log.ErrorContext(ctx, "admin user notice", "user", target.ID, "err", err)
-		_ = auditUser(ctx, s.App.Store, p, "admin.notice_failed", target.ID, []byte(`{}`))
 	}
+	// Sent in the background: a slow mail provider must not hold the admin's
+	// request. The request context is detached because it ends with the response.
+	ctx = context.WithoutCancel(ctx)
+	s.notices.Add(1)
+	go func() {
+		defer s.notices.Done()
+		mctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		if err := s.Mail.Send(mctx, m); err != nil {
+			s.App.Log.ErrorContext(ctx, "admin user notice", "user", target.ID, "err", err)
+			_ = auditUser(ctx, s.App.Store, p, "admin.notice_failed", target.ID, []byte(`{}`))
+		}
+	}()
 }

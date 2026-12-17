@@ -12,6 +12,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// IsFKViolation reports a foreign-key violation (SQLSTATE 23503): a referenced
+// row is missing on insert, or a RESTRICT reference blocks a delete.
+func IsFKViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
 // ErrNotFound wraps pgx.ErrNoRows; callers map it to 404.
 var ErrNotFound = pgx.ErrNoRows
 

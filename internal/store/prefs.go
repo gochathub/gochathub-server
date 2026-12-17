@@ -21,6 +21,9 @@ func (s *Store) SetNotifMode(ctx context.Context, userID string, roomID *string,
 		VALUES ($1, $2::uuid, $3::notif_mode)
 		ON CONFLICT (user_id, room_id) DO UPDATE SET mode = $3::notif_mode`,
 		userID, *roomID, mode)
+	if IsFKViolation(err) {
+		return ErrNotFound // unknown room
+	}
 	return err
 }
 

@@ -60,6 +60,7 @@ func (e *adminEnv) path(name string, suffix ...string) string {
 
 func (e *adminEnv) auditCount(action string) int {
 	e.t.Helper()
+	e.svc.AdminUsers.Wait() // notice mails run in the background
 	var n int
 	if err := e.svc.Store.Q.QueryRow(context.Background(),
 		`SELECT count(*) FROM audit_log WHERE action = $1`, action).Scan(&n); err != nil {
@@ -69,6 +70,7 @@ func (e *adminEnv) auditCount(action string) int {
 }
 
 func (e *adminEnv) mailTo(name string) int {
+	e.svc.AdminUsers.Wait()
 	e.mail.mu.Lock()
 	defer e.mail.mu.Unlock()
 	n := 0
@@ -235,6 +237,7 @@ func TestAdminUsersReauthAndEffects(t *testing.T) {
 	if _, _, err := e.svc.Auth.Login(context.Background(), "alice", "brand-new-pw", "t", nil); err != nil {
 		t.Fatalf("login with admin-set password: %v", err)
 	}
+	e.svc.AdminUsers.Wait()
 	e.mail.mu.Lock()
 	for _, m := range e.mail.sent {
 		if strings.Contains(m.Body, "brand-new-pw") {
