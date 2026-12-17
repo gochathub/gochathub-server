@@ -193,6 +193,9 @@ func (s *AdminUserService) Get(ctx context.Context, p Principal, userID string) 
 	if d.NotifModes, err = st.ListNotifModes(ctx, row.ID); err != nil {
 		return d, err
 	}
+	if d.NotifModes == nil {
+		d.NotifModes = []store.NotifModeRow{} // JSON [] not null (contract: array)
+	}
 	if ds, err := st.DigestSettingsByUser(ctx, row.ID); err == nil {
 		d.Digest = &AdminDigest{Enabled: ds.ConfirmedAt != nil && ds.DisabledReason == nil, Delay: ds.DelayMinutes}
 	} else if !errors.Is(err, store.ErrNotFound) {

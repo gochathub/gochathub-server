@@ -148,6 +148,10 @@ func TestAdminUsersListAndGet(t *testing.T) {
 	if d["username"] != "alice" || d["totp_enabled"] != false || d["passkey_count"].(float64) != 0 {
 		t.Fatalf("detail: %v", d)
 	}
+	// the contract says arrays: a user with no preferences must get [], not null
+	if modes, ok := d["notif_modes"].([]any); !ok || len(modes) != 0 {
+		t.Fatalf("notif_modes = %#v, want empty array", d["notif_modes"])
+	}
 }
 
 func TestAdminUsersGuards(t *testing.T) {

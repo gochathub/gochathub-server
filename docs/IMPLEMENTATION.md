@@ -30,7 +30,7 @@ on-device Android distributor test, idempotency keys, rate-limit tests.
 - [x] Authentication middleware.
 - [x] Authorization primitives (membership/role checks, visibility rules).
 - [x] CLI user management (create/list/passwd/enable/disable/delete).
-- [x] Web admin user management API (ADR-030): list/search, view, enable/disable, role, admin-set password, 2FA/passkey reset, delete, notification edit, audit viewer; re-auth, guards, user notices. Webui: pending.
+- [x] Web admin user management API (ADR-030): list/search, view, enable/disable, role, admin-set password, 2FA/passkey reset, delete, notification edit, audit viewer; re-auth, guards, user notices. Webui: Admin → Users and Audit log.
 - [x] Accounts are CLI-managed only — no self-registration/password reset/email (ADR-014).
 - [x] Email signup invites (ADR-026): admin REST + CLI, hashed single-use 7-day token, admin-managed mail providers (Postmark, SES, Mailgun, SendGrid, Resend, Brevo, SMTP; credentials sealed with SECRETS_KEY), public signup, migration 008. Webui: pending.
 
