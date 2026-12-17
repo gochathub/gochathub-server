@@ -161,16 +161,18 @@ func (s *Store) SetDigestResult(ctx context.Context, id, status, detail string) 
 }
 
 // PendingDigests lists sent mails to check, oldest first: 'pending' ones past
-// the settle time, plus 'delivered' ones from the last 24 h not looked at for
-// 30 min (a spam complaint arrives after delivery).
+// the settle time, plus 'delivered' ones from the last 7 days (a spam complaint
+// arrives after delivery): every 30 min on day one, every 6 h after that.
+// Pending first so a delivered backlog cannot starve fresh mails.
 func (s *Store) PendingDigests(ctx context.Context, settle time.Duration, limit int) ([]DigestRow, error) {
 	return s.digestRows(ctx, `
 		SELECT id::text, user_id::text, room_id::text, kind, unread_count, provider_id, status, sent_at
 		FROM email_digests
 		WHERE (status = 'pending' AND sent_at < now() - make_interval(secs => $1))
-		   OR (status = 'delivered' AND sent_at > now() - interval '24 hours'
-		       AND checked_at < now() - interval '30 minutes')
-		ORDER BY sent_at LIMIT $2`, settle.Seconds(), limit)
+		   OR (status = 'delivered' AND sent_at > now() - interval '7 days'
+		       AND checked_at < now() - CASE WHEN sent_at > now() - interval '24 hours'
+		                                     THEN interval '30 minutes' ELSE interval '6 hours' END)
+		ORDER BY (status = 'pending') DESC, sent_at LIMIT $2`, settle.Seconds(), limit)
 }
 
 // TouchDigest stamps a re-check that changed nothing.

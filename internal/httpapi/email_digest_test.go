@@ -427,6 +427,25 @@ func TestEmailDigestVerificationAndAdminAlerts(t *testing.T) {
 		}
 	})
 
+	t.Run("spam complaint days after delivery", func(t *testing.T) {
+		e, id := setup(t)
+		e.pm.setEvents(id, `[{"Type":"Delivered","Details":{}}]`)
+		aged(e, "3 minutes")
+		e.tick()
+		e.pm.setEvents(id, `[{"Type":"Delivered","Details":{}},{"Type":"SubscriptionChanged","Details":{"Origin":"Recipient","SuppressSending":"True"}}]`)
+		// 3 days old: not re-polled within 6 h, polled after
+		e.sql(`UPDATE email_digests SET sent_at = now() - interval '3 days', checked_at = now() - interval '1 hour' WHERE kind = 'digest'`)
+		e.tick()
+		if e.digestStatus() != "delivered" {
+			t.Fatalf("polled too soon: %s", e.digestStatus())
+		}
+		e.sql(`UPDATE email_digests SET checked_at = now() - interval '7 hours' WHERE kind = 'digest'`)
+		e.tick()
+		if e.digestStatus() != "bounced" || len(e.alerts()) != 1 {
+			t.Fatalf("status=%s alerts=%q", e.digestStatus(), e.alerts())
+		}
+	})
+
 	t.Run("no verdict after an hour", func(t *testing.T) {
 		e, _ := setup(t)
 		aged(e, "90 minutes")

@@ -1,6 +1,6 @@
 # Email digest for unread messages — design
 
-Status: implemented (ADR-029), server, web and Android. Deviations from the first draft of this file: the worker, settings API and alerts live in `internal/service` (`DigestService`, files `digest.go`, `digest_worker.go`) instead of a new package, because the HTTP layer must reach them through `App` and a separate package would import-cycle; room links are `<ORIGIN>/chat/<room id>/`; a missing email address is a 400, not a 409; delivered mails are re-polled for 24 h so a later spam complaint is caught.
+Status: implemented (ADR-029), server, web and Android. Deviations from the first draft of this file: the worker, settings API and alerts live in `internal/service` (`DigestService`, files `digest.go`, `digest_worker.go`) instead of a new package, because the HTTP layer must reach them through `App` and a separate package would import-cycle; room links are `<ORIGIN>/chat/<room id>/`; a missing email address is a 400, not a 409; delivered mails are re-polled for 7 days (30 min on day one, 6 h after) so a later spam complaint is caught.
 
 ## Scope (agreed)
 
