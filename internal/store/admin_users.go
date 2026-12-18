@@ -79,9 +79,10 @@ type AuditRow struct {
 	IP         *string
 }
 
-// ListAudit returns newest-first entries older than before (keyset on
-// created_at); empty filters match everything.
-func (s *Store) ListAudit(ctx context.Context, action, actorID, targetID string, before *time.Time, limit int) ([]AuditRow, error) {
+// ListAudit returns newest-first entries older than the (before, beforeID)
+// cursor (keyset on created_at, id); empty filters match everything. Without
+// beforeID the cursor is the timestamp alone.
+func (s *Store) ListAudit(ctx context.Context, action, actorID, targetID string, before *time.Time, beforeID string, limit int) ([]AuditRow, error) {
 	rows, err := s.Q.Query(ctx, `
 		SELECT a.id::text, a.created_at, a.actor_user_id::text, u.username, a.action,
 		       a.target_type, a.target_id, a.detail::text, host(a.ip_address)
@@ -89,9 +90,11 @@ func (s *Store) ListAudit(ctx context.Context, action, actorID, targetID string,
 		WHERE ($1 = '' OR a.action = $1)
 		  AND ($2 = '' OR a.actor_user_id::text = $2)
 		  AND ($3 = '' OR a.target_id = $3)
-		  AND ($4::timestamptz IS NULL OR a.created_at < $4)
-		ORDER BY a.created_at DESC, a.id DESC LIMIT $5`,
-		action, actorID, targetID, before, limit)
+		  AND ($4::timestamptz IS NULL
+		       OR a.created_at < $4
+		       OR ($5 <> '' AND a.created_at = $4 AND a.id::text < $5))
+		ORDER BY a.created_at DESC, a.id DESC LIMIT $6`,
+		action, actorID, targetID, before, beforeID, limit)
 	if err != nil {
 		return nil, err
 	}

@@ -1582,6 +1582,8 @@ paths:
                   properties:
                     new_password:
                       type: string
+                      minLength: 8
+                      maxLength: 128
       responses:
         "204":
           description: Password replaced
@@ -1740,6 +1742,13 @@ paths:
           schema:
             type: string
             format: date-time
+        - in: query
+          name: before_id
+          schema:
+            type: string
+          description: >
+            With `before`: the `next_before_id` of the previous page, so rows
+            sharing a timestamp are neither skipped nor repeated.
         - in: query
           name: limit
           schema:
@@ -3443,7 +3452,7 @@ components:
 
     AuditPage:
       type: object
-      required: [items, next_before]
+      required: [items, next_before, next_before_id]
       properties:
         items:
           type: array
@@ -3452,6 +3461,9 @@ components:
         next_before:
           type: string
           format: date-time
+          nullable: true
+        next_before_id:
+          type: string
           nullable: true
 
     SignupLookupRequest:

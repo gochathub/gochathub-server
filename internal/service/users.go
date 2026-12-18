@@ -106,7 +106,18 @@ func (u *UserService) SetEnabled(ctx context.Context, username string, enabled b
 	if err != nil {
 		return ErrNotFound
 	}
-	if err := u.App.Store.SetUserEnabled(ctx, row.ID, enabled); err != nil {
+	err = u.App.Store.WithTx(ctx, func(tx *store.Store) error {
+		if !enabled {
+			if err := removesAdmin(ctx, tx, row.ID); err != nil {
+				return err
+			}
+		}
+		return tx.SetUserEnabled(ctx, row.ID, enabled)
+	})
+	if err != nil {
+		if errors.Is(err, ErrConflict) {
+			return err
+		}
 		return fmt.Errorf("set enabled: %w", err)
 	}
 	if !enabled {
@@ -125,13 +136,23 @@ func (u *UserService) DeleteUser(ctx context.Context, username string) error {
 	if err != nil {
 		return ErrNotFound
 	}
-	if err := u.App.Store.RevokeUserSessions(ctx, row.ID); err != nil {
-		return fmt.Errorf("revoke sessions: %w", err)
+	err = u.App.Store.WithTx(ctx, func(tx *store.Store) error {
+		if err := removesAdmin(ctx, tx, row.ID); err != nil {
+			return err
+		}
+		if err := tx.RevokeUserSessions(ctx, row.ID); err != nil {
+			return fmt.Errorf("revoke sessions: %w", err)
+		}
+		if err := tx.DeleteUser(ctx, row.ID); err != nil {
+			return fmt.Errorf("delete user: %w", err)
+		}
+		return tx.Audit(ctx, "", "user.delete", "user", row.ID, []byte(`{}`), nil)
+	})
+	// History (messages, rooms, webhooks) is kept: RESTRICT FKs roll the tx back.
+	if store.IsFKViolation(err) {
+		return ErrConflict
 	}
-	if err := u.App.Store.DeleteUser(ctx, row.ID); err != nil {
-		return fmt.Errorf("delete user: %w", err)
-	}
-	return u.App.Store.Audit(ctx, "", "user.delete", "user", row.ID, []byte(`{}`), nil)
+	return err
 }
 
 // ChangeMyPassword verifies the current password, then replaces it and

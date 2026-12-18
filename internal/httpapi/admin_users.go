@@ -178,7 +178,7 @@ func (a *API) handleAdminAudit(w http.ResponseWriter, r *http.Request) {
 		before = &t
 	}
 	limit, _ := strconv.Atoi(q.Get("limit"))
-	out, err := a.svc.AdminUsers.Audit(r.Context(), p, q.Get("action"), q.Get("actor"), q.Get("target"), before, limit)
+	out, err := a.svc.AdminUsers.Audit(r.Context(), p, q.Get("action"), q.Get("actor"), q.Get("target"), before, q.Get("before_id"), limit)
 	if err != nil {
 		a.mapError(w, err)
 		return

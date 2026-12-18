@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -64,7 +65,9 @@ func serveCmd() *cobra.Command {
 			}
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
-			return srv.Shutdown(shutdownCtx)
+			err = srv.Shutdown(shutdownCtx)
+			svc.AdminUsers.Wait() // in-flight admin notice mail, before closeFn drops the pool
+			return err
 		},
 	}
 }
@@ -317,7 +320,11 @@ func userDisable() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return app.Users.SetEnabled(cmd.Context(), args[0], false)
+			err = app.Users.SetEnabled(cmd.Context(), args[0], false)
+			if errors.Is(err, service.ErrConflict) {
+				return fmt.Errorf("refusing: %s is the last enabled admin; create another admin first", args[0])
+			}
+			return err
 		},
 	}
 }
@@ -339,7 +346,11 @@ func userDelete() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return app.Users.DeleteUser(cmd.Context(), args[0])
+			err = app.Users.DeleteUser(cmd.Context(), args[0])
+			if errors.Is(err, service.ErrConflict) {
+				return fmt.Errorf("cannot delete %s: last enabled admin, or the user has messages, rooms or webhooks (history is kept); use 'user disable' instead", args[0])
+			}
+			return err
 		},
 	}
 	cmd.Flags().BoolVar(&yes, "yes", false, "required confirmation")

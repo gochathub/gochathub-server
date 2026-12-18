@@ -19,7 +19,8 @@ type AdminUserService struct {
 	Auth *AuthService
 	Mail Mailer
 
-	notices sync.WaitGroup // in-flight notice mails
+	notices  sync.WaitGroup // in-flight notice mails
+	reauthMu sync.Mutex     // serializes the re-auth throttle check
 }
 
 // Wait blocks until every queued notice mail has been tried (tests, shutdown).
@@ -74,8 +75,9 @@ type AuditActor struct {
 }
 
 type AuditPage struct {
-	Items      []AuditEntry `json:"items"`
-	NextBefore *time.Time   `json:"next_before"`
+	Items        []AuditEntry `json:"items"`
+	NextBefore   *time.Time   `json:"next_before"`
+	NextBeforeID *string      `json:"next_before_id"` // tie-break for rows sharing a timestamp
 }
 
 func adminView(r store.UserRow) AdminUser {
@@ -109,6 +111,10 @@ const (
 // reauthWindow it refuses even a correct password (429): the per-IP login
 // bucket alone doesn't stop a stolen session guessing from many addresses.
 func (s *AdminUserService) reauth(ctx context.Context, p Principal, ra Reauth) error {
+	// ponytail: one process-wide lock so concurrent guesses can't all pass the
+	// count before any failure is recorded; per-actor lock if admin traffic grows.
+	s.reauthMu.Lock()
+	defer s.reauthMu.Unlock()
 	n, err := s.App.Store.CountAuditSince(ctx, p.UserID, "admin.reauth_failed", time.Now().Add(-reauthWindow))
 	if err != nil {
 		return err
@@ -215,6 +221,9 @@ func (s *AdminUserService) SetEnabled(ctx context.Context, p Principal, userID s
 	if !enabled && row.ID == p.UserID {
 		return ErrConflict
 	}
+	if row.Enabled == enabled {
+		return nil // nothing changes: no audit row, no mail
+	}
 	action := "admin.user.enable"
 	if !enabled {
 		action = "admin.user.disable"
@@ -291,8 +300,8 @@ func (s *AdminUserService) SetPassword(ctx context.Context, p Principal, userID,
 	if err != nil {
 		return err
 	}
-	if len(newPassword) < 8 {
-		return bad("new password must be at least 8 characters")
+	if n := len(newPassword); n < 8 || n > 128 {
+		return bad("new password must be 8-128 characters")
 	}
 	if err := s.reauth(ctx, p, ra); err != nil {
 		return err
@@ -465,14 +474,14 @@ func (s *AdminUserService) DisableDigest(ctx context.Context, p Principal, userI
 	return err
 }
 
-func (s *AdminUserService) Audit(ctx context.Context, p Principal, action, actorID, targetID string, before *time.Time, limit int) (AuditPage, error) {
+func (s *AdminUserService) Audit(ctx context.Context, p Principal, action, actorID, targetID string, before *time.Time, beforeID string, limit int) (AuditPage, error) {
 	if err := s.Gate(p); err != nil {
 		return AuditPage{}, err
 	}
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
-	rows, err := s.App.Store.ListAudit(ctx, action, actorID, targetID, before, limit)
+	rows, err := s.App.Store.ListAudit(ctx, action, actorID, targetID, before, beforeID, limit)
 	if err != nil {
 		return AuditPage{}, err
 	}
@@ -485,9 +494,9 @@ func (s *AdminUserService) Audit(ctx context.Context, p Principal, action, actor
 		}
 		out.Items = append(out.Items, e)
 	}
-	// ponytail: keyset on created_at alone; rows sharing a microsecond could straddle a page
 	if len(rows) == limit {
-		out.NextBefore = &rows[len(rows)-1].CreatedAt
+		last := rows[len(rows)-1]
+		out.NextBefore, out.NextBeforeID = &last.CreatedAt, &last.ID
 	}
 	return out, nil
 }
