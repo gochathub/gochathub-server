@@ -104,7 +104,8 @@ func (ms *MessageService) Create(ctx context.Context, p Principal, roomID string
 		if err := tx.AttachMessagesTo(ctx, m.ID, in.AttachmentIDs); err != nil {
 			return fmt.Errorf("link attachments: %w", err)
 		}
-		return nil
+		return tx.AuditJSON(ctx, p.UserID, "message.create", "message", m.ID,
+			map[string]any{"room_id": roomID, "body": m.Body})
 	})
 	if err != nil {
 		return model.Message{}, err
@@ -113,17 +114,8 @@ func (ms *MessageService) Create(ctx context.Context, p Principal, roomID string
 	if err != nil {
 		return model.Message{}, fmt.Errorf("hydrate: %w", err)
 	}
-	ms.App.Notify.ToRoom(roomID, NewEnvelope(ctx, "message.created", roomID, map[string]any{
-		"message": msg,
-	}))
-	if ms.App.Sender != nil {
-		// async: push is non-authoritative (ADR-003) and each endpoint send
-		// can block seconds — the response must not wait for fan-out.
-		// WithoutCancel survives the handler returning; per-endpoint goroutine
-		// parallelism stays a ponytail ceiling (sequential is fine below ~100
-		// endpoints).
-		go ms.App.Sender.NotifyMessage(context.WithoutCancel(ctx), roomID, m.ID, p.UserID, mentionIDs)
-	}
+	ms.App.FanOutMessage(ctx, "message.created", roomID, msg)
+	ms.App.NotifyNewMessage(ctx, roomID, m.ID, p.UserID, mentionIDs)
 	return msg, nil
 }
 
@@ -421,7 +413,15 @@ func (ms *MessageService) Edit(ctx context.Context, p Principal, messageID strin
 	if err := markdown.Validate(in.Body); err != nil {
 		return model.Message{}, bad("message invalid: %s", err.Error())
 	}
-	updated, err := ms.App.Store.EditMessage(ctx, messageID, p.UserID, id.NewID(), in.Body, in.Format)
+	var updated store.MessageRow
+	err = ms.App.Store.WithTx(ctx, func(tx *store.Store) error {
+		var err error
+		if updated, err = tx.EditMessage(ctx, messageID, p.UserID, id.NewID(), in.Body, in.Format); err != nil {
+			return err
+		}
+		return tx.AuditJSON(ctx, p.UserID, "message.edit", "message", messageID,
+			map[string]any{"room_id": row.RoomID, "old_body": row.Body, "body": in.Body})
+	})
 	if err != nil {
 		return model.Message{}, fmt.Errorf("edit message: %w", err)
 	}
@@ -429,9 +429,7 @@ func (ms *MessageService) Edit(ctx context.Context, p Principal, messageID strin
 	if err != nil {
 		return model.Message{}, err
 	}
-	ms.App.Notify.ToRoom(updated.RoomID, NewEnvelope(ctx, "message.updated", updated.RoomID, map[string]any{
-		"message": msg,
-	}))
+	ms.App.FanOutMessage(ctx, "message.updated", updated.RoomID, msg)
 	return msg, nil
 }
 
@@ -448,7 +446,15 @@ func (ms *MessageService) Delete(ctx context.Context, p Principal, messageID str
 	} else if row.AuthorID != p.UserID && role != "admin" && !p.IsAdmin() {
 		return model.Message{}, ErrForbidden
 	}
-	tomb, err := ms.App.Store.SoftDeleteMessage(ctx, messageID)
+	var tomb store.MessageRow
+	err = ms.App.Store.WithTx(ctx, func(tx *store.Store) error {
+		var err error
+		if tomb, err = tx.SoftDeleteMessage(ctx, messageID); err != nil {
+			return err
+		}
+		return tx.AuditJSON(ctx, p.UserID, "message.delete", "message", messageID,
+			map[string]any{"room_id": row.RoomID, "old_body": row.Body})
+	})
 	if err != nil {
 		return model.Message{}, fmt.Errorf("delete message: %w", err)
 	}
@@ -456,9 +462,7 @@ func (ms *MessageService) Delete(ctx context.Context, p Principal, messageID str
 	if err != nil {
 		return model.Message{}, err
 	}
-	ms.App.Notify.ToRoom(row.RoomID, NewEnvelope(ctx, "message.deleted", row.RoomID, map[string]any{
-		"message": msg,
-	}))
+	ms.App.FanOutMessage(ctx, "message.deleted", row.RoomID, msg)
 	return msg, nil
 }
 

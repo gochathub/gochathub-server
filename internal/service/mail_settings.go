@@ -272,10 +272,16 @@ func (m *MailSettings) sender(ctx context.Context) (Mailer, error) {
 // Send delivers through the active provider.
 func (m *MailSettings) Send(ctx context.Context, msg Mail) error {
 	s, err := m.sender(ctx)
-	if err != nil {
-		return err
+	if err == nil {
+		err = s.Send(ctx, msg)
 	}
-	return s.Send(ctx, msg)
+	// subject and address only: bodies carry signup tokens
+	action, detail := "notification.email_sent", map[string]any{"to": msg.To, "subject": msg.Subject}
+	if err != nil {
+		action, detail["error"] = "notification.email_failed", truncateStr(err.Error(), 300)
+	}
+	m.App.audit(context.WithoutCancel(ctx), "", action, "mail", "", detail)
+	return err
 }
 
 // MailError is a provider rejection at send time; Code is the provider's own

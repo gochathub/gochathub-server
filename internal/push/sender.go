@@ -95,7 +95,19 @@ type payload struct {
 // mentions, and per-member notification modes; skip the author and members
 // already subscribed to the room over WS.
 func (s *Sender) NotifyMessage(ctx context.Context, roomID, messageID, authorID string, mentionedUserIDs []string) {
+	// one audit row per message with each member's outcome (ADR-031)
+	outcomes := []map[string]any{}
+	outcome := func(uid, result string) {
+		outcomes = append(outcomes, map[string]any{"user_id": uid, "outcome": result})
+	}
+	audit := func(detail map[string]any) {
+		detail["room_id"] = roomID
+		if err := s.Store.AuditJSON(ctx, "", "notification.push", "message", messageID, detail); err != nil {
+			s.Log.WarnContext(ctx, "push: audit failed", "message", messageID, "err", err)
+		}
+	}
 	if s.keyPair == nil {
+		audit(map[string]any{"skipped": "push_not_configured"})
 		return
 	}
 	memberIDs, roomType, err := s.Store.RoomMemberIDs(ctx, roomID)
@@ -118,15 +130,18 @@ func (s *Sender) NotifyMessage(ctx context.Context, roomID, messageID, authorID 
 			mode = "mentions" // no default row is written at user creation
 		}
 		if !WantsPush(mode, isDirect, mentionSet[uid]) {
+			outcome(uid, "preference_"+mode)
 			continue
 		}
 		if s.ActiveIn != nil && s.ActiveIn(uid, roomID) {
-			continue // user is viewing the room
+			outcome(uid, "viewing_room")
+			continue
 		}
 		targets = append(targets, uid)
 	}
 	if len(targets) == 0 {
 		s.Log.DebugContext(ctx, "push: no targets", "room", roomID)
+		audit(map[string]any{"recipients": outcomes})
 		return
 	}
 	endpoints, err := s.Store.ValidatedEndpointsForUsers(ctx, targets)
@@ -139,8 +154,24 @@ func (s *Sender) NotifyMessage(ctx context.Context, roomID, messageID, authorID 
 	if err != nil {
 		return
 	}
+	hasEndpoint := map[string]bool{}
+	for _, e := range endpoints {
+		hasEndpoint[e.UserID] = true
+	}
+	for _, uid := range targets {
+		if !hasEndpoint[uid] {
+			outcome(uid, "no_device")
+		}
+	}
+	defer func() { audit(map[string]any{"recipients": outcomes}) }()
 	for _, e := range endpoints {
 		status, err := s.send(ctx, e, body, webpush.UrgencyNormal)
+		r := map[string]any{"user_id": e.UserID, "endpoint_id": e.ID, "outcome": "sent"}
+		if err != nil {
+			// status only: transport errors quote the secret endpoint URL
+			r["outcome"], r["status"] = "failed", status
+		}
+		outcomes = append(outcomes, r)
 		s.Log.DebugContext(ctx, "push: send result", "endpoint_host", hostOnly(e.Endpoint), "status", status, "err", err)
 		if err != nil {
 			s.Log.WarnContext(ctx, "push: send failed", "endpoint", e.ID, "status", status, "err", err)

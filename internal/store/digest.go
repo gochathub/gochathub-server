@@ -78,10 +78,12 @@ type DigestMsg struct {
 	AuthorName          string
 	Mentioned           bool
 	CreatedAt           time.Time
+	LastSeenAt          *time.Time
 }
 
 // DigestMessages returns unread messages that have waited out their user's
-// delay, for confirmed opted-in users who were not seen in the last 5 minutes.
+// delay, for confirmed opted-in users. The caller applies presence (so a skip
+// can be audited).
 // Messages already covered by an earlier digest, and rooms inside the cooldown
 // (unless the user read there since), are left out. Per-message push policy is
 // applied by the caller. Messages older than 24 h or than the confirmation
@@ -91,7 +93,7 @@ func (s *Store) DigestMessages(ctx context.Context, cooldown time.Duration) ([]D
 		SELECT s.user_id::text, u.email, ms.room_id::text, r.type::text, COALESCE(r.name, ''),
 			ms.id::text, ms.author_id::text, COALESCE(NULLIF(au.display_name, ''), au.username),
 			EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = ms.id AND mm.mentioned_user_id = s.user_id),
-			ms.created_at
+			ms.created_at, u.last_seen_at
 		FROM email_digest_settings s
 		JOIN users u ON u.id = s.user_id AND u.enabled AND u.email = s.email
 		JOIN message_receipts mr ON mr.user_id = s.user_id AND mr.read_at IS NULL
@@ -101,7 +103,6 @@ func (s *Store) DigestMessages(ctx context.Context, cooldown time.Duration) ([]D
 		WHERE s.confirmed_at IS NOT NULL AND s.disabled_reason IS NULL
 		  AND ms.created_at <= now() - make_interval(mins => s.delay_minutes)
 		  AND ms.created_at >= greatest(s.confirmed_at, now() - interval '24 hours')
-		  AND (u.last_seen_at IS NULL OR u.last_seen_at < now() - interval '5 minutes')
 		  AND NOT EXISTS (
 		      SELECT 1 FROM email_digests d
 		      WHERE d.user_id = s.user_id AND d.room_id = ms.room_id AND d.kind = 'digest'
@@ -119,7 +120,7 @@ func (s *Store) DigestMessages(ctx context.Context, cooldown time.Duration) ([]D
 	for rows.Next() {
 		var m DigestMsg
 		if err := rows.Scan(&m.UserID, &m.Email, &m.RoomID, &m.RoomType, &m.RoomName,
-			&m.MessageID, &m.AuthorID, &m.AuthorName, &m.Mentioned, &m.CreatedAt); err != nil {
+			&m.MessageID, &m.AuthorID, &m.AuthorName, &m.Mentioned, &m.CreatedAt, &m.LastSeenAt); err != nil {
 			return nil, err
 		}
 		out = append(out, m)

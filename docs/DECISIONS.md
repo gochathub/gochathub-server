@@ -255,3 +255,11 @@ Detail: `docs/ADMIN_USERS_DESIGN.md`.
 - Admin-set passwords are 8-128 chars (signup invites: 12-128). Audit paging is keyset on (`created_at`, `id`): `before` + `before_id` / `next_before` + `next_before_id`.
 - Re-auth runs after the cheap refusals (self-demote, short password) so a refused request never burns the admin's single-use TOTP step.
 - Open WebSockets: disable, delete, and password/2FA/passkey reset call `Notifier.DropUser`, which cancels every live socket of the user. Limit: the CLI is a separate process with no hub, so CLI disable/delete still ends sockets only at reconnect.
+
+## ADR-031: Audit messages and notifications
+
+- **Messages**: `message.create`, `message.edit`, `message.delete` rows carry `room_id` and the body (edit: `old_body` + `body`; delete: `old_body`), written in the same transaction as the change. Admins can therefore read private messages, and text survives deletion, in `audit_log`.
+- **Notifications**: one row per message per channel: `notification.websocket` (subscribed members), `notification.push` (per-member outcome, endpoint ids only), `notification.email` (per-member digest standing at send time).
+- **Email sends**: `notification.email_sent` / `_failed` for every mail (digest, confirm, invite, admin notice); no bodies (they carry tokens). `notification.email_skipped` records a due digest held back, once per message, recipient and reason.
+- **Not audited**: bodies backfilled or synced in from Rocket.Chat (notifications for them are), reactions.
+- **Retention**: none; `audit_log` grows with traffic.

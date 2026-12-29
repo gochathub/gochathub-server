@@ -303,6 +303,8 @@ func (ws *WebhookService) Ingest(ctx context.Context, hook store.WebhookRow, in 
 				ws.App.Log.WarnContext(ctx, "webhook delivery not recorded", "webhook", hook.ID, "err", err)
 			} else {
 				_, _ = ws.App.Store.SoftDeleteMessage(ctx, msg.ID)
+				ws.App.audit(ctx, p.UserID, "message.delete", "message", msg.ID,
+					map[string]any{"room_id": hook.RoomID, "reason": "duplicate_webhook_delivery"})
 				existing, _ := ws.App.Store.WebhookDelivery(ctx, hook.ID, in.MessageID)
 				return IngestResult{MessageID: existing, Duplicate: true}, nil
 			}

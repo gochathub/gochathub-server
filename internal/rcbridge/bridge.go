@@ -443,10 +443,8 @@ func (b *Bridge) insertRcMsg(ctx context.Context, l store.RCLink, room store.Roo
 	if err != nil {
 		return true, fmt.Errorf("hydrate: %w", err)
 	}
-	b.App.Notify.ToRoom(room.ID, service.NewEnvelope(ctx, "message.created", room.ID, map[string]any{"message": msg}))
-	if b.App.Sender != nil {
-		go b.App.Sender.NotifyMessage(context.WithoutCancel(ctx), room.ID, row.ID, authorID, nil)
-	}
+	b.App.FanOutMessage(ctx, "message.created", room.ID, msg)
+	b.App.NotifyNewMessage(ctx, room.ID, row.ID, authorID, nil)
 	return true, nil
 }
 
@@ -549,10 +547,12 @@ func (b *Bridge) Send(ctx context.Context, p service.Principal, roomID string, i
 		return model.Message{}, fmt.Errorf("hydrate: %w", err)
 	}
 	if inserted { // if the sync loop raced the echo in, row already exists — no replay
-		b.App.Notify.ToRoom(room.ID, service.NewEnvelope(ctx, "message.created", room.ID, map[string]any{"message": msg}))
-		if b.App.Sender != nil {
-			go b.App.Sender.NotifyMessage(context.WithoutCancel(ctx), room.ID, row.ID, p.UserID, nil)
+		if err := b.App.Store.AuditJSON(ctx, p.UserID, "message.create", "message", row.ID,
+			map[string]any{"room_id": room.ID, "body": row.Body}); err != nil {
+			b.Log.Warn("rc bridge: audit failed", "mid", row.ID, "err", err)
 		}
+		b.App.FanOutMessage(ctx, "message.created", room.ID, msg)
+		b.App.NotifyNewMessage(ctx, room.ID, row.ID, p.UserID, nil)
 	}
 	return msg, nil
 }

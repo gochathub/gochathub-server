@@ -62,7 +62,17 @@ func (d *DigestService) sendPass(ctx context.Context) {
 // mails one digest for the (user, room) group. No message text leaves the server.
 func (d *DigestService) sendDigest(ctx context.Context, g []store.DigestMsg) {
 	first := g[0]
+	skip := func(reason string) {
+		for _, m := range g {
+			d.auditSkip(ctx, m.UserID, m.MessageID, reason)
+		}
+	}
 	if d.App.Notify != nil && d.App.Notify.Connected(first.UserID) {
+		skip("connected")
+		return
+	}
+	if first.LastSeenAt != nil && time.Since(*first.LastSeenAt) < digestSeenWindow {
+		skip("seen_recently")
 		return
 	}
 	mode, err := d.App.Store.MemberNotifModeWithDefault(ctx, first.UserID, first.RoomID)
@@ -71,10 +81,13 @@ func (d *DigestService) sendDigest(ctx context.Context, g []store.DigestMsg) {
 	}
 	var names []string
 	n := 0
+	var messageIDs []string
 	for _, m := range g {
 		if !push.WantsPush(mode, first.RoomType == "direct", m.Mentioned) {
+			d.auditSkip(ctx, m.UserID, m.MessageID, "preference_"+mode)
 			continue
 		}
+		messageIDs = append(messageIDs, m.MessageID)
 		n++
 		if name := oneLine(m.AuthorName); !contains(names, name) {
 			names = append(names, name)
@@ -105,7 +118,7 @@ func (d *DigestService) sendDigest(ctx context.Context, g []store.DigestMsg) {
 		Subject: subject,
 		Body: fmt.Sprintf("You have %d unread message(s) from %s.\n\nOpen: %s\n\nYou get this email because you turned on email notifications. Turn them off in your goChatHub settings.\n",
 			n, what, link),
-	})
+	}, messageIDs...)
 	if err != nil {
 		d.App.Log.WarnContext(ctx, "email digest: send failed", "user", first.UserID, "err", err)
 	}

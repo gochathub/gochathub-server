@@ -24,6 +24,7 @@ const (
 	DigestStream = "chat-digests"
 
 	digestCooldown       = time.Hour
+	digestSeenWindow     = 5 * time.Minute  // seen this recently: not mailed
 	digestSettle         = 2 * time.Minute  // Postmark's details lag the send
 	digestUnknownAfter   = time.Hour        // no verdict by then: status 'unknown'
 	digestStaleSending   = 10 * time.Minute // insert-then-crash leaves 'sending'
@@ -161,7 +162,7 @@ func (d *DigestService) Confirm(ctx context.Context, token string) error {
 // sendMail records the mail first (at-most-once), sends it through the
 // tracked provider and, on failure, reports it. Nil error = accepted by the
 // provider; delivery is verified later by verify().
-func (d *DigestService) sendMail(ctx context.Context, u store.UserRow, roomID *string, kind string, unread int, m Mail) error {
+func (d *DigestService) sendMail(ctx context.Context, u store.UserRow, roomID *string, kind string, unread int, m Mail, messageIDs ...string) error {
 	t, ok := d.tracked(ctx)
 	if !ok {
 		return ErrUnavailable
@@ -174,6 +175,16 @@ func (d *DigestService) sendMail(ctx context.Context, u store.UserRow, roomID *s
 	sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	pid, err := t.SendTracked(sctx, m)
+	detail := map[string]any{"kind": kind, "digest_id": row.ID, "to": m.To}
+	if roomID != nil {
+		detail["room_id"], detail["message_ids"] = *roomID, messageIDs
+	}
+	if err != nil {
+		detail["error"] = errText(err)
+		d.App.audit(ctx, "", "notification.email_failed", "user", u.ID, detail)
+	} else {
+		d.App.audit(ctx, "", "notification.email_sent", "user", u.ID, detail)
+	}
 	if err != nil {
 		_ = d.App.Store.SetDigestResult(ctx, row.ID, "failed", errText(err))
 		d.sendFailed(ctx, u, roomID, err)
