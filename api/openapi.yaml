@@ -1980,6 +1980,8 @@ paths:
       tags: [messages]
       security: [{ bearerAuth: [] }]
       operationId: updateMessage
+      description: >-
+        Author only (403 otherwise). Refused with 400 in cross-server rooms.
       requestBody:
         required: true
         content:
@@ -1997,6 +1999,9 @@ paths:
       tags: [messages]
       security: [{ bearerAuth: [] }]
       operationId: deleteMessage
+      description: >-
+        Author, room admin or server admin. Refused with 400 in cross-server
+        rooms.
       responses:
         "200":
           description: Deleted (tombstone returned)

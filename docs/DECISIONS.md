@@ -263,3 +263,7 @@ Detail: `docs/ADMIN_USERS_DESIGN.md`.
 - **Email sends**: `notification.email_sent` / `_failed` for every mail (digest, confirm, invite, admin notice); no bodies (they carry tokens). `notification.email_skipped` records a due digest held back, once per message, recipient and reason.
 - **Not audited**: bodies backfilled or synced in from Rocket.Chat (notifications for them are), reactions.
 - **Retention**: none; `audit_log` grows with traffic.
+
+## ADR-032: Only the author edits a message
+
+Room and server admins may delete a message but not rewrite it. Cross-server (Rocket.Chat) rooms refuse edit and delete: the change would stay local and diverge from the remote server.

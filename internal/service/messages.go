@@ -399,10 +399,13 @@ func (ms *MessageService) Edit(ctx context.Context, p Principal, messageID strin
 	if row.DeletedAt != nil {
 		return model.Message{}, ErrConflict
 	}
-	if _, role, err := ms.App.Store.RoomForUser(ctx, row.RoomID, p.UserID); err != nil {
+	// author only: admins may remove a message, never rewrite it
+	if room, _, err := ms.App.Store.RoomForUser(ctx, row.RoomID, p.UserID); err != nil {
 		return model.Message{}, ErrNotFound
-	} else if row.AuthorID != p.UserID && role != "admin" && !p.IsAdmin() {
+	} else if row.AuthorID != p.UserID {
 		return model.Message{}, ErrForbidden
+	} else if room.Source != "" {
+		return model.Message{}, bad("messages in cross-server rooms cannot be edited")
 	}
 	if in.Format == "" {
 		in.Format = "markdown"
@@ -441,10 +444,12 @@ func (ms *MessageService) Delete(ctx context.Context, p Principal, messageID str
 	if row.DeletedAt != nil {
 		return model.Message{}, ErrConflict
 	}
-	if _, role, err := ms.App.Store.RoomForUser(ctx, row.RoomID, p.UserID); err != nil {
+	if room, role, err := ms.App.Store.RoomForUser(ctx, row.RoomID, p.UserID); err != nil {
 		return model.Message{}, ErrNotFound
 	} else if row.AuthorID != p.UserID && role != "admin" && !p.IsAdmin() {
 		return model.Message{}, ErrForbidden
+	} else if room.Source != "" {
+		return model.Message{}, bad("messages in cross-server rooms cannot be deleted")
 	}
 	var tomb store.MessageRow
 	err = ms.App.Store.WithTx(ctx, func(tx *store.Store) error {
